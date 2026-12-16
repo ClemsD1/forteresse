@@ -1,8 +1,9 @@
 http://localhost {
-    redir https://localhost{uri} permanent
+	redir https://localhost{uri} permanent
 }
 
 https://localhost {
-    tls /etc/caddy/certs/localhost.pem /etc/caddy/certs/localhost-key.pem
-    reverse_proxy web:5000
+	tls /etc/caddy/certs/localhost.pem /etc/caddy/certs/localhost-key.pem
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy web:5000
 }

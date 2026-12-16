@@ -18,7 +18,3 @@ ALTER DEFAULT PRIVILEGES
 ALTER DEFAULT PRIVILEGES
   GRANT USAGE, SELECT ON SEQUENCES TO :"app_user";
 SQL
-
-@main_bp.get("/demo-erreur")
-def demo_error():
-    raise RuntimeError("Détail de test visible dans le journal")
