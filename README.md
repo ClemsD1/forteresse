@@ -50,12 +50,21 @@ Le script [db/init/001-create-app-role.sh](db/init/001-create-app-role.sh) crée
 
 ## Développement local
 
+Les dépendances directes sont listées dans `requirements.in`. `requirements.txt` est le lockfile généré et commité : il épingle les dépendances directes et transitives, avec leurs empreintes SHA-256. L'installation vérifie ces empreintes. Pour le régénérer après revue d'une modification de `requirements.in` :
+
+```powershell
+python -m pip install pip-tools
+python -m piptools compile --generate-hashes --strip-extras --output-file=requirements.txt requirements.in
+```
+
+Le pipeline vérifie que le lockfile s'installe avec ses empreintes, puis l'audite avec `pip-audit`. Un paquet typosquatté imite le nom d'un paquet légitime pour tromper les personnes qui l'ajoutent. Le lockfile bloque les changements de contenu non approuvés après son établissement, mais ne détecte pas à lui seul un nom malveillant ajouté dès le départ ; il faut vérifier le projet PyPI officiel avant d'accepter une nouvelle dépendance.
+
 Python 3.12+ et PostgreSQL sont recommandés. Sans `DATABASE_URL`, l'application utilise une base SQLite locale (utile pour les essais).
 
 ```powershell
 py -m venv .venv
 .\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
+pip install --require-hashes -r requirements.txt
 $env:SECRET_KEY = (py -c "import secrets; print(secrets.token_hex(32))")
 $env:FERNET_KEY = (py -c "import base64, secrets; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())")
 $env:DATA_ENCRYPTION_KEY = (py -c "import base64, secrets; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())")

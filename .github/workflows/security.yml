@@ -23,7 +23,10 @@ jobs:
 
       - name: Install audit tools
         run: python -m pip install --upgrade pip pip-audit semgrep
-
+      - name: Verify locked dependency installation
+        run: |
+          python -m venv "${RUNNER_TEMP}/app-venv"
+          "${RUNNER_TEMP}/app-venv/bin/python" -m pip install --require-hashes -r requirements.txt
       - name: Audit Python dependencies
         run: pip-audit --requirement requirements.txt
 
