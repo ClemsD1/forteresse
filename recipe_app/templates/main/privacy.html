@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Confidentialité — L'Atelier{% endblock %}
+{% block content %}
+<section class="privacy-page">
+  <span class="eyebrow"><span class="eyebrow-line"></span> VOS DONNÉES, EN TOUTE TRANSPARENCE</span>
+  <h1>Politique de confidentialité</h1>
+  <p class="privacy-updated">Dernière mise à jour : [DATE À RENSEIGNER]</p>
+
+  <div class="privacy-notice" role="note">
+    <strong>Page à compléter avant publication.</strong>
+    Le nom du responsable du traitement et ses coordonnées de contact n'ont pas encore été renseignés.
+  </div>
+
+  <section>
+    <h2>Responsable du traitement</h2>
+    <p>Responsable : <strong>[NOM OU ORGANISATION À RENSEIGNER]</strong>.</p>
+    <p>Pour toute question ou demande relative à vos données : <strong>[ADRESSE E-MAIL DE CONTACT À RENSEIGNER]</strong>.</p>
+  </section>
+
+  <section>
+    <h2>Données traitées et finalités</h2>
+    <ul>
+      <li>Adresse e-mail chiffrée et nom d'utilisateur : création et gestion du compte, connexion et échanges liés au service.</li>
+      <li>Mot de passe : vérification de la connexion ; seul un hachage sécurisé est conservé.</li>
+      <li>Recettes, commentaires et avatar : publication et fonctionnement des fonctionnalités de partage.</li>
+      <li>Secret TOTP et codes de secours : authentification à deux facteurs, uniquement si vous l'activez ; le secret est chiffré et les codes de secours sont hachés.</li>
+      <li>Session de connexion : maintien de votre session et protection de votre compte.</li>
+      <li>Compteurs de limitation des tentatives : prévention des abus et protection du service ; ils sont conservés en mémoire par défaut et disparaissent au redémarrage du service.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Bases légales</h2>
+    <ul>
+      <li>Exécution du service demandé pour la gestion du compte et la publication des contenus.</li>
+      <li>Intérêt légitime à protéger le service, les comptes et les utilisateurs contre les abus.</li>
+      <li>Authentification TOTP mise en place à votre demande ; elle reste facultative.</li>
+    </ul>
+    <p>Ces indications décrivent le fonctionnement prévu de L'Atelier et ne constituent pas un avis juridique.</p>
+  </section>
+
+  <section>
+    <h2>Durées de conservation</h2>
+    <ul>
+      <li>Compte, adresse e-mail, recettes, commentaires et avatar : jusqu'à la suppression du compte par l'utilisateur. La suppression du compte efface ces données et les fichiers associés.</li>
+      <li>Secret TOTP : jusqu'à sa désactivation ou la suppression du compte. Les codes de secours sont à usage unique et leurs hachages sont supprimés avec le compte.</li>
+      <li>Session : au plus sept jours, ou jusqu'à la déconnexion ou la révocation de la session.</li>
+      <li>Compteurs anti-abus : durée de vie du processus en mémoire, sauf configuration d'un stockage partagé différent.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Vos droits</h2>
+    <p>Selon les conditions prévues par la réglementation, vous pouvez demander l'accès à vos données, leur rectification, leur effacement, la limitation du traitement, vous opposer à certains traitements et demander la portabilité des données concernées. Vous pouvez également introduire une réclamation auprès de la CNIL.</p>
+    <p>Pour exercer vos droits, utilisez l'adresse de contact indiquée ci-dessus. Cette adresse doit être renseignée par le responsable avant publication de la présente page.</p>
+  </section>
+</section>
+{% endblock %}

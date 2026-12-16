@@ -5,6 +5,8 @@ services:
     environment:
       SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env}
       FERNET_KEY: ${FERNET_KEY:?Set FERNET_KEY in .env}
+      DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?Set DATA_ENCRYPTION_KEY in .env}
+      DATA_ENCRYPTION_OLD_KEY: ${DATA_ENCRYPTION_OLD_KEY:-}
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-https://localhost}
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
       TRUST_PROXY: "true"

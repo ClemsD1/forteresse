@@ -32,3 +32,8 @@ def tips():
 @main_bp.get("/a-propos")
 def about():
     return render_template("main/about.html")
+
+
+@main_bp.get("/confidentialite")
+def privacy():
+    return render_template("main/privacy.html")

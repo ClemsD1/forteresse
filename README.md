@@ -12,11 +12,12 @@ Prérequis : Docker Desktop avec le plugin Compose et `mkcert` (sur Windows : `w
    ```powershell
    python -c "import secrets; print(secrets.token_hex(32))"
    python -c "import base64, secrets; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())"
+   python -c "import base64, secrets; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())"
    ```
 
-3. Renseigner les résultats comme valeurs de `SECRET_KEY` et `FERNET_KEY` dans `.env`, puis définir deux mots de passe PostgreSQL longs et différents : `POSTGRES_PASSWORD` pour l'administrateur d'initialisation et `APP_DB_PASSWORD` pour le compte utilisé par l'application. Garder `PUBLIC_ORIGIN=https://localhost` et `COOKIE_SECURE=true`.
+3. Renseigner les résultats, dans l'ordre, comme valeurs distinctes de `SECRET_KEY`, `FERNET_KEY` et `DATA_ENCRYPTION_KEY` dans `.env`, puis définir deux mots de passe PostgreSQL longs et différents : `POSTGRES_PASSWORD` pour l'administrateur d'initialisation et `APP_DB_PASSWORD` pour le compte utilisé par l'application. Garder `PUBLIC_ORIGIN=https://localhost` et `COOKIE_SECURE=true`.
 
-   La clé Fernet est une valeur Base64 URL-safe aléatoire de 32 octets. Sa génération avec la bibliothèque standard évite d'avoir à installer `cryptography` dans le Python global de votre ordinateur.
+   `FERNET_KEY` est une clé Fernet Base64 URL-safe de 32 octets ; elle reste nécessaire pour lire les anciennes valeurs et préserver l'empreinte HMAC des adresses e-mail. `DATA_ENCRYPTION_KEY` est une clé Base64 URL-safe distincte de 32 octets pour AES-256-GCM. Chaque commande ci-dessus génère une nouvelle valeur indépendante. Gardez toutes les clés hors du dépôt et sauvegardez-les de façon sécurisée.
 4. Installer et approuver l'autorité locale de mkcert, puis générer un certificat pour le nom utilisé dans le navigateur :
 
    ```powershell
@@ -57,6 +58,7 @@ py -m venv .venv
 pip install -r requirements.txt
 $env:SECRET_KEY = (py -c "import secrets; print(secrets.token_hex(32))")
 $env:FERNET_KEY = (py -c "import base64, secrets; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())")
+$env:DATA_ENCRYPTION_KEY = (py -c "import base64, secrets; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())")
 $env:COOKIE_SECURE = "false" # HTTP uniquement pour le développement local
 flask --app wsgi init-db
 flask --app wsgi run --debug
@@ -67,15 +69,18 @@ Dans un autre terminal activé, créer un administrateur avec `flask --app wsgi 
 ## Fonctionnalités
 
 - Inscription, connexion, déconnexion par formulaire POST et profil membre.
-- Double authentification TOTP activable depuis le profil après confirmation du mot de passe : QR code confirmé avant activation, code à usage unique demandé à la connexion avec une tolérance d'un intervalle de 30 secondes, et dix codes de secours Argon2id à usage unique. Le secret TOTP est chiffré avec Fernet dans la table `totp_factor`; sauvegardez `FERNET_KEY` durablement. Un code de secours permet de se connecter en cas de perte du téléphone, puis de désactiver et reconfigurer le facteur après confirmation du mot de passe et d'un autre code.
+- Suppression définitive du compte depuis le profil après confirmation du mot de passe : effacement des recettes et commentaires associés, du facteur TOTP, des codes de secours, des sessions actives et de l’avatar.
+- Double authentification TOTP activable depuis le profil après confirmation du mot de passe : QR code confirmé avant activation, code à usage unique demandé à la connexion avec une tolérance d'un intervalle de 30 secondes, et dix codes de secours Argon2id à usage unique. Les secrets TOTP sont chiffrés en AES-256-GCM dans `totp_factor`, avec un nonce aléatoire de 12 octets et une donnée associée distincte ; les anciennes valeurs Fernet restent lisibles pendant la migration.
 - Rôles `user` et `admin` : les routes d'administration sont regroupées dans un blueprint refusé par défaut aux anonymes et aux membres ; seuls les admins peuvent ouvrir `/auth/admin` ou modérer les recettes.
 - Fiches et API de recettes publiques ; modification et suppression réservées à l'auteur ou à l'admin. Les formulaires n'acceptent qu'une liste explicite de champs et fixent l'auteur au compte connecté.
 - Commentaires partagés, recherche plein texte simple et filtre par catégorie en base de données.
 - Avatar JPEG/PNG/WebP : taille HTTP limitée, vérification du contenu, conversion en WebP et nom de fichier aléatoire.
 - API JSON publique : `GET /recettes/api/recipes`, `GET /recettes/api/recipes/<id>`.
 - Protection CSRF par jeton sur les méthodes de modification, vérification de l'Origin lorsqu'il est envoyé, cookies de session HttpOnly/SameSite/Secure, HSTS sur HTTPS, requêtes ORM paramétrées, mots de passe de 12 à 128 caractères sans règles de composition, hachés avec Argon2id et un sel aléatoire (les anciens hashes Werkzeug sont mis à niveau à la prochaine connexion réussie), en-têtes de sécurité et contrôle des accès par propriétaire.
-- Les e-mails sont chiffrés avec Fernet dans la colonne `email_encrypted`. Une empreinte HMAC distincte (`email_lookup`) permet l'unicité et la connexion sans stocker l'adresse en clair. Les deux clés proviennent de variables d'environnement ; sauvegardez `FERNET_KEY` séparément et durablement, car sa perte empêche de déchiffrer les e-mails.
-- Le secret TOTP actif et le secret d'enrôlement en attente sont chiffrés avec `FERNET_KEY`. Les codes de secours sont affichés une seule fois et stockés uniquement sous forme de hachages Argon2id.
+- Les e-mails sont chiffrés avec AES-256-GCM dans `email_encrypted`, avec un nonce aléatoire de 12 octets et une donnée associée propre à ce champ. L'empreinte HMAC distincte (`email_lookup`) permet l'unicité et la connexion sans stocker l'adresse en clair. `FERNET_KEY` reste requise pour cette empreinte et la lecture des anciennes valeurs ; `DATA_ENCRYPTION_KEY` chiffre les nouvelles valeurs.
+- La commande `flask --app wsgi rotate-data-encryption` re-chiffre en une transaction les e-mails et secrets TOTP avec la clé AES courante, y compris les anciennes valeurs Fernet. Pour une rotation : sauvegardez la base et les clés, générez une nouvelle `DATA_ENCRYPTION_KEY`, placez l'ancienne dans `DATA_ENCRYPTION_OLD_KEY`, déployez les deux clés, exécutez la commande et vérifiez son résultat. Retirez ensuite `DATA_ENCRYPTION_OLD_KEY`, redéployez et conservez la sauvegarde selon votre politique. La perte de la clé courante avant ré-encryptage rendrait les valeurs concernées illisibles.
+- Les codes de secours sont affichés une seule fois et stockés uniquement sous forme de hachages Argon2id.
+- La page `/confidentialite` décrit les données traitées, leurs finalités, bases légales, durées et droits. Le nom et le contact du responsable sont encore des champs à compléter avant publication.
 
 ## Parcours d'essai
 

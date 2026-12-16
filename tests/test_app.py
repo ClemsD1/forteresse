@@ -1,3 +1,4 @@
+import base64
 import os
 import re
 import tempfile
@@ -13,10 +14,20 @@ from werkzeug.security import generate_password_hash
 
 os.environ.setdefault("SECRET_KEY", "test-secret-key-that-is-long-enough")
 os.environ.setdefault("FERNET_KEY", Fernet.generate_key().decode())
+os.environ.setdefault(
+    "DATA_ENCRYPTION_KEY",
+    base64.urlsafe_b64encode(os.urandom(32)).decode(),
+)
 
 from recipe_app import create_app, db
 from recipe_app.models import Comment, Recipe, RecoveryCode, TotpFactor, User
-from recipe_app.security import decrypt_totp_secret
+from recipe_app.security import (
+    decrypt_email,
+    decrypt_totp_secret,
+    email_fingerprint,
+    encrypt_email,
+    encrypt_totp_secret,
+)
 
 
 class AtelierAppTests(unittest.TestCase):
@@ -105,6 +116,89 @@ class AtelierAppTests(unittest.TestCase):
         missing_recipe = self.client.get("/recettes/api/recipes/9999")
         self.assertEqual(missing_recipe.status_code, 404)
         self.assertEqual(missing_recipe.mimetype, "application/json")
+
+    def test_aes_gcm_encrypts_email_and_totp_with_distinct_nonces(self):
+        with self.app.app_context():
+            first_email = encrypt_email("camille@example.fr")
+            second_email = encrypt_email("camille@example.fr")
+            encrypted_totp = encrypt_totp_secret("JBSWY3DPEHPK3PXP")
+
+            self.assertTrue(first_email.startswith(b"AESGCM1:"))
+            self.assertTrue(encrypted_totp.startswith(b"AESGCM1:"))
+            self.assertNotEqual(first_email, second_email)
+            self.assertNotIn(b"camille@example.fr", first_email)
+            self.assertEqual(decrypt_email(first_email), "camille@example.fr")
+            self.assertEqual(decrypt_totp_secret(encrypted_totp), "JBSWY3DPEHPK3PXP")
+            self.assertEqual(
+                email_fingerprint("Camille@example.fr"),
+                email_fingerprint("camille@example.fr"),
+            )
+
+    def test_legacy_fernet_ciphertexts_remain_readable(self):
+        with self.app.app_context():
+            fernet = Fernet(self.app.config["FERNET_KEY"].encode("ascii"))
+            legacy_email = fernet.encrypt(b"camille@example.fr")
+            legacy_totp = fernet.encrypt(b"totp-v1:JBSWY3DPEHPK3PXP")
+
+            self.assertEqual(decrypt_email(legacy_email), "camille@example.fr")
+            self.assertEqual(decrypt_totp_secret(legacy_totp), "JBSWY3DPEHPK3PXP")
+
+    def test_rotation_command_reencrypts_legacy_email_and_totp(self):
+        self.register("camille", "camille@example.fr")
+        with self.app.app_context():
+            fernet = Fernet(self.app.config["FERNET_KEY"].encode("ascii"))
+            user = User.query.one()
+            user.email_encrypted = fernet.encrypt(b"camille@example.fr")
+            db.session.add(
+                TotpFactor(
+                    user_id=user.id,
+                    secret_encrypted=fernet.encrypt(b"totp-v1:JBSWY3DPEHPK3PXP"),
+                    pending_secret_encrypted=fernet.encrypt(b"totp-v1:KRSXG5DSNFXGOIDB"),
+                )
+            )
+            db.session.commit()
+
+        result = self.app.test_cli_runner().invoke(args=["rotate-data-encryption"])
+
+        self.assertEqual(result.exit_code, 0, result.output)
+        self.assertIn("1 e-mail(s)", result.output)
+        self.assertIn("2 secret(s) TOTP", result.output)
+        with self.app.app_context():
+            user = User.query.one()
+            factor = TotpFactor.query.one()
+            self.assertTrue(user.email_encrypted.startswith(b"AESGCM1:"))
+            self.assertEqual(user.email, "camille@example.fr")
+            self.assertTrue(factor.secret_encrypted.startswith(b"AESGCM1:"))
+            self.assertTrue(factor.pending_secret_encrypted.startswith(b"AESGCM1:"))
+
+    def test_rotation_command_uses_old_aes_key_during_rotation(self):
+        self.register("camille", "camille@example.fr")
+        with self.app.app_context():
+            old_key = self.app.config["DATA_ENCRYPTION_KEY"]
+            user = User.query.one()
+            user.email_encrypted = encrypt_email("camille@example.fr")
+            db.session.commit()
+        new_key = base64.urlsafe_b64encode(os.urandom(32)).decode()
+        self.app.config["DATA_ENCRYPTION_KEY"] = new_key
+        self.app.config["DATA_ENCRYPTION_OLD_KEY"] = old_key
+
+        result = self.app.test_cli_runner().invoke(args=["rotate-data-encryption"])
+
+        self.assertEqual(result.exit_code, 0, result.output)
+        with self.app.app_context():
+            encrypted_email = User.query.one().email_encrypted
+            self.assertEqual(decrypt_email(encrypted_email), "camille@example.fr")
+            self.assertTrue(encrypted_email.startswith(b"AESGCM1:"))
+            self.app.config["DATA_ENCRYPTION_OLD_KEY"] = None
+            self.assertEqual(decrypt_email(encrypted_email), "camille@example.fr")
+
+    def test_privacy_page_explains_data_and_marks_missing_contact(self):
+        response = self.client.get("/confidentialite")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"CONTACT", response.data)
+        self.assertIn(b"sept jours", response.data)
+        self.assertIn("jusqu'à", response.data.decode("utf-8"))
 
     def test_passwords_use_argon2id_and_authentication_works_without_logging_them(self):
         password = "un-mot-de-passe-solide-123"
@@ -349,6 +443,199 @@ class AtelierAppTests(unittest.TestCase):
                     session_id=f"{key_prefix}{login_sid}"
                 ).first()
             )
+
+    def test_account_deletion_removes_user_data_avatar_and_all_user_sessions(self):
+        password = "un-mot-de-passe-solide-123"
+        self.register("camille", "camille@example.fr")
+        self.assertEqual(self.create_recipe("Recette de Camille").status_code, 302)
+        with self.app.app_context():
+            camille_id = User.query.filter_by(username="camille").one().id
+            camille_recipe_id = Recipe.query.filter_by(user_id=camille_id).one().id
+
+        image_bytes = BytesIO()
+        Image.new("RGB", (16, 16), color="orange").save(image_bytes, format="PNG")
+        image_bytes.seek(0)
+        avatar_response = self.client.post(
+            "/auth/profil",
+            data={"avatar": (image_bytes, "photo.png")},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(avatar_response.status_code, 302)
+        with self.app.app_context():
+            avatar_filename = db.session.get(User, camille_id).avatar_filename
+        avatar_path = os.path.join(self.uploads.name, avatar_filename)
+        self.assertTrue(os.path.isfile(avatar_path))
+
+        other_client = self.app.test_client()
+        other_client.post(
+            "/auth/inscription",
+            data={
+                "username": "bruno",
+                "email": "bruno@example.fr",
+                "password": password,
+                "password_confirmation": password,
+            },
+        )
+        other_recipe_response = other_client.post(
+            "/recettes/nouvelle",
+            data={
+                "title": "Recette de Bruno",
+                "description": "Un plat partagé.",
+                "ingredients": "Farine\nEau",
+                "instructions": "Mélanger et cuire.",
+                "category": "Plat",
+                "prep_minutes": "20",
+                "servings": "2",
+            },
+        )
+        self.assertEqual(other_recipe_response.status_code, 302)
+        with self.app.app_context():
+            bruno_id = User.query.filter_by(username="bruno").one().id
+            bruno_recipe_id = Recipe.query.filter_by(user_id=bruno_id).one().id
+
+        self.client.post(
+            f"/recettes/{bruno_recipe_id}/commentaires",
+            data={"body": "Commentaire de Camille"},
+        )
+        other_client.post(
+            f"/recettes/{camille_recipe_id}/commentaires",
+            data={"body": "Commentaire de Bruno"},
+        )
+
+        another_camille_session = self.app.test_client()
+        second_login = another_camille_session.post(
+            "/auth/connexion",
+            data={"email": "camille@example.fr", "password": password},
+        )
+        self.assertEqual(second_login.status_code, 302)
+
+        with self.client.session_transaction() as current_session:
+            current_session_id = current_session.sid
+        with another_camille_session.session_transaction() as second_session:
+            second_session_id = second_session.sid
+        with other_client.session_transaction() as other_session:
+            other_session_id = other_session.sid
+
+        with self.app.app_context():
+            db.session.add(
+                TotpFactor(
+                    user_id=camille_id,
+                    secret_encrypted=b"encrypted-secret",
+                    enabled=True,
+                )
+            )
+            db.session.add(
+                RecoveryCode(user_id=camille_id, code_hash="test-hash")
+            )
+            db.session.commit()
+
+        pending_mfa_client = self.app.test_client()
+        pending_mfa_login = pending_mfa_client.post(
+            "/auth/connexion",
+            data={"email": "camille@example.fr", "password": password},
+        )
+        self.assertEqual(pending_mfa_login.status_code, 302)
+        with pending_mfa_client.session_transaction() as pending_session:
+            self.assertEqual(pending_session["_mfa_user_id"], camille_id)
+            pending_mfa_session_id = pending_session.sid
+
+        with self.app.app_context():
+            session_model = self.app.session_interface.sql_session_model
+            session_interface = self.app.session_interface
+            current_store_id = session_interface._get_store_id(current_session_id)
+            second_store_id = session_interface._get_store_id(second_session_id)
+            pending_mfa_store_id = session_interface._get_store_id(
+                pending_mfa_session_id
+            )
+            other_store_id = session_interface._get_store_id(other_session_id)
+            self.assertIsNotNone(
+                session_model.query.filter_by(
+                    session_id=current_store_id
+                ).first()
+            )
+            self.assertIsNotNone(
+                session_model.query.filter_by(
+                    session_id=second_store_id
+                ).first()
+            )
+            self.assertIsNotNone(
+                session_model.query.filter_by(
+                    session_id=pending_mfa_store_id
+                ).first()
+            )
+            self.assertIsNotNone(
+                session_model.query.filter_by(
+                    session_id=other_store_id
+                ).first()
+            )
+            self.assertEqual(User.query.count(), 2)
+            self.assertEqual(Recipe.query.count(), 2)
+            self.assertEqual(Comment.query.count(), 2)
+            self.assertEqual(TotpFactor.query.count(), 1)
+            self.assertEqual(RecoveryCode.query.count(), 1)
+
+        deleted = self.client.post(
+            "/auth/supprimer-compte",
+            data={"password": password, "confirmation": "SUPPRIMER"},
+        )
+
+        self.assertEqual(deleted.status_code, 302)
+        with self.app.app_context():
+            self.assertIsNone(db.session.get(User, camille_id))
+            self.assertIsNotNone(db.session.get(User, bruno_id))
+            self.assertIsNone(db.session.get(Recipe, camille_recipe_id))
+            self.assertIsNotNone(db.session.get(Recipe, bruno_recipe_id))
+            self.assertEqual(User.query.count(), 1)
+            self.assertEqual(Recipe.query.count(), 1)
+            self.assertEqual(Comment.query.count(), 0)
+            self.assertIsNone(db.session.get(TotpFactor, camille_id))
+            self.assertEqual(RecoveryCode.query.count(), 0)
+            self.assertIsNone(
+                session_model.query.filter_by(
+                    session_id=current_store_id
+                ).first()
+            )
+            self.assertIsNone(
+                session_model.query.filter_by(
+                    session_id=second_store_id
+                ).first()
+            )
+            self.assertIsNone(
+                session_model.query.filter_by(
+                    session_id=pending_mfa_store_id
+                ).first()
+            )
+            self.assertIsNotNone(
+                session_model.query.filter_by(
+                    session_id=other_store_id
+                ).first()
+            )
+        self.assertFalse(os.path.exists(avatar_path))
+        self.assertEqual(
+            another_camille_session.get("/auth/profil").status_code, 302
+        )
+        self.assertEqual(other_client.get("/auth/profil").status_code, 200)
+
+    def test_account_deletion_requires_password_and_explicit_confirmation(self):
+        self.register("camille", "camille@example.fr")
+
+        wrong_password = self.client.post(
+            "/auth/supprimer-compte",
+            data={"password": "mauvais-mot-de-passe", "confirmation": "SUPPRIMER"},
+        )
+        wrong_confirmation = self.client.post(
+            "/auth/supprimer-compte",
+            data={
+                "password": "un-mot-de-passe-solide-123",
+                "confirmation": "supprimer",
+            },
+        )
+
+        self.assertEqual(wrong_password.status_code, 401)
+        self.assertEqual(wrong_confirmation.status_code, 401)
+        with self.app.app_context():
+            self.assertEqual(User.query.count(), 1)
+        self.assertEqual(self.client.get("/auth/profil").status_code, 200)
 
     def test_session_cookie_is_secure_by_default(self):
         secure_app = create_app(

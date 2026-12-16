@@ -3,6 +3,7 @@ import io
 import re
 import secrets
 import time
+from pathlib import Path
 
 import pyotp
 import qrcode
@@ -413,6 +414,36 @@ def logout():
     return redirect(url_for("main.index"))
 
 
+def _revoke_user_sessions(user_id):
+    session_interface = current_app.session_interface
+    session_model = session_interface.sql_session_model
+    stored_sessions = db.session.query(
+        session_model.session_id, session_model.data
+    ).all()
+    session_ids = []
+    for session_id, serialized_data in stored_sessions:
+        if not serialized_data:
+            continue
+        data = session_interface.serializer.decode(serialized_data)
+        if str(user_id) in {
+            str(data.get("_user_id", "")),
+            str(data.get("_mfa_user_id", "")),
+        }:
+            session_ids.append(session_id)
+    if session_ids:
+        db.session.query(session_model).filter(
+            session_model.session_id.in_(session_ids)
+        ).delete(synchronize_session=False)
+
+
+def _avatar_file_path(filename):
+    if not filename:
+        return None
+    if not re.fullmatch(r"[a-f0-9]{32}\.webp", filename):
+        raise RuntimeError("Le nom de fichier avatar en base est invalide.")
+    return Path(current_app.config["UPLOAD_FOLDER"]) / filename
+
+
 @auth_bp.route("/profil", methods=["GET", "POST"])
 @login_required
 def profile():
@@ -430,9 +461,6 @@ def profile():
             current_user.avatar_filename = new_filename
             db.session.commit()
             if old_filename:
-                from pathlib import Path
-                from flask import current_app
-
                 old_path = Path(current_app.config["UPLOAD_FOLDER"]) / old_filename
                 if old_path.is_file():
                     old_path.unlink()
@@ -442,6 +470,45 @@ def profile():
             return render_template("auth/profile.html"), 400
         return redirect(url_for("auth.profile"))
     return render_template("auth/profile.html")
+
+
+@auth_bp.post("/supprimer-compte")
+@login_required
+def delete_account():
+    user_id = current_user.id
+    password = request.form.get("password", "")
+    confirmation = request.form.get("confirmation", "")
+    if (
+        len(password) > 128
+        or not verify_password(current_user.password_hash, password)
+        or confirmation != "SUPPRIMER"
+    ):
+        flash("Mot de passe incorrect ou confirmation manquante.", "error")
+        return render_template("auth/profile.html"), 401
+
+    avatar_path = _avatar_file_path(current_user.avatar_filename)
+    _revoke_user_sessions(user_id)
+    db.session.execute(delete(TotpFactor).where(TotpFactor.user_id == user_id))
+    db.session.execute(delete(RecoveryCode).where(RecoveryCode.user_id == user_id))
+    db.session.delete(current_user._get_current_object())
+    db.session.commit()
+
+    if avatar_path is not None:
+        avatar_path.unlink(missing_ok=True)
+
+    remember_cookie = current_app.config.get(
+        "REMEMBER_COOKIE_NAME", "remember_token"
+    ) in request.cookies
+    logout_user()
+    session.clear()
+    if remember_cookie:
+        session["_remember"] = "clear"
+    _regenerate_session()
+    flash(
+        "Votre compte et les données associées ont été supprimés.",
+        "success",
+    )
+    return redirect(url_for("main.index"))
 
 
 def _send_avatar(filename, *, as_attachment):

@@ -176,6 +176,9 @@ h1 em, h2 em { color: #788971; font-weight: 500; }
 .page-intro h1 { margin: 17px 0 10px; font-size: 56px; }
 .page-intro p { max-width: 480px; color: #777b71; font-size: 12px; line-height: 1.8; }
 .profile-panel { max-width: 760px; margin: 0 12% 90px; padding: 32px; background: #f1efe8; }
+.account-delete { margin-top: 32px; padding-top: 24px; border-top: 1px solid #d8d5ca; }
+.account-delete h2 { margin: 0 0 10px; }
+.account-delete p { max-width: 560px; margin: 0 0 18px; color: #687064; font-size: 13px; }
 .profile-current { display: flex; align-items: center; gap: 18px; padding-bottom: 25px; border-bottom: 1px solid var(--line); }
 .profile-current h2 { margin: 0 0 4px; font: 500 23px var(--serif); }.profile-current p { margin-bottom: 7px; color: #777a72; font-size: 11px; }
 .role-badge { display: inline-block; padding: 5px 8px; background: #dce4d8; color: #4b654d; font-size: 8px; letter-spacing: .04em; }
@@ -234,6 +237,16 @@ h1 em, h2 em { color: #788971; font-weight: 500; }
 .about-hero p { max-width: 410px; color: #6d7569; font-size: 12px; line-height: 1.8; }.about-spark { position: absolute; right: 14%; top: 60px; color: rgba(192,119,78,.3); font-size: 220px; }
 .about-story { display: grid; grid-template-columns: .6fr 1.4fr; gap: 8%; padding: 78px 18% 82px; }.story-mark { font: 700 115px/.9 var(--serif); color: #dd9b73; letter-spacing: -.12em; }
 .about-story h2 { margin: 14px 0 18px; font: 500 36px/1.15 var(--serif); }.about-story p { max-width: 590px; color: #72776d; font-size: 11px; line-height: 1.9; }.about-story .underlink { margin-top: 7px; }
+.privacy-page { max-width: 900px; margin: 0 auto; padding: 68px 32px 82px; }
+.privacy-page > h1 { margin: 18px 0 8px; font: 500 clamp(38px, 5vw, 58px)/1.1 var(--serif); letter-spacing: -.04em; }
+.privacy-updated { margin-bottom: 30px; color: #82847b; font-size: 11px; }
+.privacy-notice { margin-bottom: 36px; padding: 16px 19px; border-left: 3px solid #ba6849; background: #f6e8df; color: #694936; font-size: 12px; line-height: 1.7; }
+.privacy-notice strong { display: block; margin-bottom: 3px; }
+.privacy-page section { padding: 22px 0; border-top: 1px solid var(--line); }
+.privacy-page h2 { margin-bottom: 12px; font: 500 25px/1.2 var(--serif); }
+.privacy-page p, .privacy-page li { color: #687067; font-size: 12px; line-height: 1.85; }
+.privacy-page ul { padding-left: 21px; }
+.privacy-page li + li { margin-top: 7px; }
 .about-quote { padding: 55px 20px 60px; background: var(--ink); text-align: center; color: #f7f3e8; }.about-quote > span { color: #dca078; font: 70px/.6 var(--serif); }.about-quote blockquote { margin: 17px 0 13px; font: italic 28px/1.3 var(--serif); }.about-quote small { color: #c2c8b8; font-size: 8px; letter-spacing: .15em; }
 .admin-content { padding: 0 9% 85px; }.admin-heading { display: flex; align-items: baseline; gap: 13px; margin-bottom: 13px; }.admin-heading h2 { margin: 0; font: 500 24px var(--serif); }.admin-heading h2 span { color: #b97a55; font-size: 14px; }.admin-heading p { margin: 0; color: #82857c; font-size: 9px; }.admin-heading-space { margin-top: 48px; }
 .admin-table-wrap { overflow-x: auto; border: 1px solid #e2dfd6; background: #f5f3ed; }.admin-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 10px; }.admin-table th { padding: 12px 14px; background: #eae8df; color: #777c70; font-size: 8px; letter-spacing: .11em; text-transform: uppercase; }.admin-table td { padding: 12px 14px; border-top: 1px solid #e4e1d8; color: #586052; }.admin-table td a { text-decoration: underline; text-decoration-color: #d5a281; text-underline-offset: 3px; }
@@ -262,6 +275,7 @@ h1 em, h2 em { color: #788971; font-weight: 500; }
   .recipe-detail { padding: 28px 6% 48px; }.detail-hero { grid-template-columns: 1fr; gap: 30px; margin: 22px 0 43px; }.detail-art { min-height: 300px; }.detail-art .recipe-art-title { font-size: 31px; }.detail-copy h1 { font-size: 44px; }.detail-stats { gap: 14px; }.detail-stats strong { font-size: 10px; }.detail-stats small { font-size: 6px; }.recipe-instructions { grid-template-columns: 1fr; gap: 35px; padding-top: 35px; }.discussion { padding: 40px 7% 50px; }.comment-form { align-items: stretch; flex-direction: column; }.comment-form .button { align-self: flex-start; }
   .tips-grid { grid-template-columns: 1fr; padding: 0 7% 45px; gap: 12px; }.tip-card { min-height: 280px; }.tip-card h2 { margin-top: 38px; }.faq-section { padding: 45px 7% 55px; }.faq-section > h2 { font-size: 35px; }
   .about-hero { min-height: 355px; padding: 55px 7%; }.about-hero h1 { font-size: 47px; }.about-spark { right: -8%; top: 90px; font-size: 150px; }.about-story { grid-template-columns: 1fr; gap: 18px; padding: 45px 8% 52px; }.story-mark { font-size: 75px; }.about-story h2 { font-size: 31px; }.about-quote blockquote { font-size: 22px; }
+  .privacy-page { padding: 45px 7% 55px; }
   .admin-content { padding: 0 5% 55px; }.admin-heading { flex-wrap: wrap; gap: 6px 11px; }.admin-heading p { flex-basis: 100%; }.admin-table { min-width: 530px; }.error-page { min-height: 350px; padding: 70px 8%; }.error-page h1 { font-size: 46px; }
 }
 @media (max-width: 410px) {

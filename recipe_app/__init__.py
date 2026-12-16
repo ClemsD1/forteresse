@@ -16,6 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from recipe_app.passwords import hash_password
+from recipe_app.security import decode_data_key
 
 db = SQLAlchemy()
 csrf = CSRFProtect()
@@ -53,6 +54,8 @@ def create_app(test_config=None):
     app.config.from_mapping(
         SECRET_KEY=os.environ.get("SECRET_KEY"),
         FERNET_KEY=os.environ.get("FERNET_KEY"),
+        DATA_ENCRYPTION_KEY=os.environ.get("DATA_ENCRYPTION_KEY"),
+        DATA_ENCRYPTION_OLD_KEY=os.environ.get("DATA_ENCRYPTION_OLD_KEY") or None,
         PUBLIC_ORIGIN=os.environ.get("PUBLIC_ORIGIN") or None,
         TRUST_PROXY=os.environ.get("TRUST_PROXY", "false").lower() == "true",
         DEBUG=False,
@@ -80,12 +83,24 @@ def create_app(test_config=None):
         raise RuntimeError("PUBLIC_ORIGIN doit être une origine HTTP(S) valide.")
     if app.config["TESTING"]:
         app.config["SESSION_SQLALCHEMY_TABLE"] = f"server_sessions_test_{uuid4().hex}"
-    if not app.config.get("SECRET_KEY") or not app.config.get("FERNET_KEY"):
-        raise RuntimeError("SECRET_KEY et FERNET_KEY doivent être configurées.")
+    if (
+        not app.config.get("SECRET_KEY")
+        or not app.config.get("FERNET_KEY")
+        or not app.config.get("DATA_ENCRYPTION_KEY")
+    ):
+        raise RuntimeError(
+            "SECRET_KEY, FERNET_KEY et DATA_ENCRYPTION_KEY doivent être configurées."
+        )
     try:
         Fernet(app.config["FERNET_KEY"].encode("ascii"))
     except (ValueError, UnicodeEncodeError) as error:
         raise RuntimeError("FERNET_KEY doit être une clé Fernet valide.") from error
+    try:
+        decode_data_key(app.config["DATA_ENCRYPTION_KEY"])
+        if app.config["DATA_ENCRYPTION_OLD_KEY"]:
+            decode_data_key(app.config["DATA_ENCRYPTION_OLD_KEY"])
+    except ValueError as error:
+        raise RuntimeError(str(error)) from error
 
     if app.config["TRUST_PROXY"]:
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
@@ -192,6 +207,40 @@ def create_app(test_config=None):
         """Create the database tables."""
         db.create_all()
         click.echo("Base de données initialisée.")
+
+    @app.cli.command("rotate-data-encryption")
+    def rotate_data_encryption():
+        """Re-encrypt all stored email and TOTP values with the current AES key."""
+        from recipe_app.models import TotpFactor, User
+        from recipe_app.security import (
+            decrypt_totp_secret,
+            encrypt_email,
+            encrypt_totp_secret,
+        )
+
+        try:
+            users = User.query.all()
+            factors = TotpFactor.query.all()
+            for user in users:
+                user.email_encrypted = encrypt_email(user.email)
+            for factor in factors:
+                if factor.secret_encrypted:
+                    factor.secret_encrypted = encrypt_totp_secret(
+                        decrypt_totp_secret(factor.secret_encrypted)
+                    )
+                if factor.pending_secret_encrypted:
+                    factor.pending_secret_encrypted = encrypt_totp_secret(
+                        decrypt_totp_secret(factor.pending_secret_encrypted)
+                    )
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            raise
+        click.echo(
+            f"Chiffrement renouvelé : {len(users)} e-mail(s), "
+            f"{sum(bool(f.secret_encrypted) + bool(f.pending_secret_encrypted) for f in factors)} "
+            "secret(s) TOTP."
+        )
 
     @app.cli.command("create-admin")
     @click.option("--email", prompt=True)
