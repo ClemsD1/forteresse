@@ -5,10 +5,12 @@ import click
 from flask import Flask, jsonify, render_template, request
 from flask_login import LoginManager, current_user
 from flask_sqlalchemy import SQLAlchemy
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
 from flask_wtf.csrf import CSRFError, CSRFProtect
 from cryptography.fernet import Fernet
+from flask_session import Session
 from sqlalchemy.exc import IntegrityError
-from werkzeug.security import generate_password_hash
 
 db = SQLAlchemy()
 csrf = CSRFProtect()
@@ -16,6 +18,13 @@ login_manager = LoginManager()
 login_manager.login_view = "auth.login"
 login_manager.login_message = "Connectez-vous pour continuer."
 login_manager.login_message_category = "info"
+limiter = Limiter(
+    key_func=get_remote_address,
+    # shortcut: counters reset on restart and are not shared across replicas; use Redis when scaling.
+    storage_uri="memory://",
+    headers_enabled=True,
+)
+server_sessions = Session()
 
 
 def create_app(test_config=None):
@@ -31,10 +40,14 @@ def create_app(test_config=None):
         UPLOAD_FOLDER=os.environ.get("UPLOAD_FOLDER", str(Path(app.root_path).parent / "uploads")),
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
-        SESSION_COOKIE_SECURE=os.environ.get("COOKIE_SECURE", "false").lower() == "true",
+        SESSION_COOKIE_SECURE=os.environ.get("COOKIE_SECURE", "true").lower() == "true",
         REMEMBER_COOKIE_HTTPONLY=True,
         REMEMBER_COOKIE_SAMESITE="Lax",
         PERMANENT_SESSION_LIFETIME=60 * 60 * 24 * 7,
+        SESSION_TYPE="sqlalchemy",
+        SESSION_SQLALCHEMY=db,
+        SESSION_PERMANENT=True,
+        SESSION_CLEANUP_N_REQUESTS=100,
     )
     if test_config:
         app.config.update(test_config)
@@ -48,8 +61,10 @@ def create_app(test_config=None):
     Path(app.instance_path).mkdir(parents=True, exist_ok=True)
     Path(app.config["UPLOAD_FOLDER"]).mkdir(parents=True, exist_ok=True)
     db.init_app(app)
+    server_sessions.init_app(app)
     csrf.init_app(app)
     login_manager.init_app(app)
+    limiter.init_app(app)
 
     from recipe_app import models
     from recipe_app.auth import auth_bp
@@ -95,6 +110,14 @@ def create_app(test_config=None):
     def forbidden(_error):
         return render_template("403.html"), 403
 
+    @app.errorhandler(429)
+    def too_many_requests(_error):
+        return render_template(
+            "error.html",
+            title="Trop de tentatives",
+            message="Veuillez patienter avant de réessayer.",
+        ), 429
+
     @app.errorhandler(413)
     def file_too_large(_error):
         message = "Le fichier est trop volumineux. La limite est de 4 Mo."
@@ -125,7 +148,7 @@ def create_app(test_config=None):
         from email_validator import EmailNotValidError, validate_email
 
         from recipe_app.auth import USERNAME_RE
-        from recipe_app.security import email_fingerprint, encrypt_email, normalize_email
+        from recipe_app.security import email_fingerprint, encrypt_email, hash_password, normalize_email
 
         try:
             normalized_email = validate_email(
@@ -141,7 +164,7 @@ def create_app(test_config=None):
             email_encrypted=encrypt_email(normalized_email),
             email_lookup=email_fingerprint(normalized_email),
             username=username.strip(),
-            password_hash=generate_password_hash(password),
+            password_hash=hash_password(password),
             role="admin",
         )
         db.session.add(admin)

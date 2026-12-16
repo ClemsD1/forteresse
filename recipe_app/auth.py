@@ -1,17 +1,22 @@
 import re
 
-from flask import Blueprint, flash, redirect, render_template, request, url_for
+from flask import Blueprint, current_app, flash, redirect, render_template, request, session, url_for
 from flask_login import current_user, login_required, login_user, logout_user
 from email_validator import EmailNotValidError, validate_email
 from sqlalchemy.exc import IntegrityError
-from werkzeug.security import check_password_hash, generate_password_hash
-
-from recipe_app import db
+from recipe_app import db, limiter
 from recipe_app.models import User
-from recipe_app.security import email_fingerprint, encrypt_email, is_safe_redirect_target, normalize_email
+from recipe_app.security import (
+    email_fingerprint, encrypt_email, hash_password, is_safe_redirect_target,
+    normalize_email, verify_password,
+)
 
 auth_bp = Blueprint("auth", __name__)
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_-]{3,40}$")
+
+
+def login_account_key():
+    return email_fingerprint(normalize_email(request.form.get("email", "")))
 
 
 @auth_bp.route("/inscription", methods=["GET", "POST"])
@@ -43,7 +48,7 @@ def register():
             username=username,
             email_encrypted=encrypt_email(email),
             email_lookup=email_fingerprint(email),
-            password_hash=generate_password_hash(password),
+            password_hash=hash_password(password),
         )
         db.session.add(user)
         try:
@@ -53,12 +58,15 @@ def register():
             flash("Cette adresse e-mail ou ce pseudo est déjà utilisé.", "error")
             return render_template("auth/register.html"), 409
         login_user(user)
+        current_app.session_interface.regenerate(session)
         flash("Bienvenue à L'Atelier ! Votre compte est prêt.", "success")
         return redirect(url_for("main.index"))
     return render_template("auth/register.html")
 
 
 @auth_bp.route("/connexion", methods=["GET", "POST"])
+@limiter.limit("5 per 15 minutes", key_func=login_account_key, methods=["POST"])
+@limiter.limit("20 per 15 minutes", methods=["POST"])
 def login():
     if current_user.is_authenticated:
         return redirect(url_for("main.index"))
@@ -67,10 +75,18 @@ def login():
         email = normalize_email(request.form.get("email", ""))
         password = request.form.get("password", "")
         user = User.query.filter_by(email_lookup=email_fingerprint(email)).first()
-        if len(password) > 128 or user is None or not check_password_hash(user.password_hash, password):
+        if len(password) > 128 or user is None:
             flash("Adresse e-mail ou mot de passe incorrect.", "error")
             return render_template("auth/login.html", next_url=next_url), 401
+        valid, legacy_hash = verify_password(user.password_hash, password)
+        if not valid:
+            flash("Adresse e-mail ou mot de passe incorrect.", "error")
+            return render_template("auth/login.html", next_url=next_url), 401
+        if legacy_hash:
+            user.password_hash = hash_password(password)
+            db.session.commit()
         login_user(user, remember=request.form.get("remember") == "on", fresh=True)
+        current_app.session_interface.regenerate(session)
         destination = next_url if is_safe_redirect_target(next_url) else url_for("main.index")
         return redirect(destination)
     return render_template("auth/login.html", next_url=next_url)
@@ -80,7 +96,9 @@ def login():
 @login_required
 def logout():
     logout_user()
+    session.clear()
     flash("Vous êtes déconnecté·e.", "info")
+    current_app.session_interface.regenerate(session)
     return redirect(url_for("main.index"))
 
 

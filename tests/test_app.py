@@ -24,6 +24,7 @@ class AtelierAppTests(unittest.TestCase):
                 "UPLOAD_FOLDER": self.uploads.name,
                 "SECRET_KEY": "test-secret-key-that-is-long-enough",
                 "FERNET_KEY": Fernet.generate_key().decode(),
+                "SESSION_COOKIE_SECURE": False,
             }
         )
         self.client = self.app.test_client()
@@ -109,6 +110,96 @@ class AtelierAppTests(unittest.TestCase):
         with self.app.app_context():
             self.assertEqual(User.query.count(), 0)
 
+    def test_login_failure_message_is_identical_for_unknown_and_wrong_password(self):
+        self.register("camille", "camille@example.fr")
+        with self.client.session_transaction() as session:
+            session.clear()
+        unknown = self.client.post(
+            "/auth/connexion",
+            data={"email": "nobody@example.fr", "password": "wrong-password"},
+            environ_base={"REMOTE_ADDR": "192.0.2.10"},
+        )
+        wrong_password = self.client.post(
+            "/auth/connexion",
+            data={"email": "camille@example.fr", "password": "wrong-password"},
+            environ_base={"REMOTE_ADDR": "192.0.2.11"},
+        )
+        self.assertEqual(unknown.status_code, 401)
+        self.assertEqual(wrong_password.status_code, 401)
+        message = "Adresse e-mail ou mot de passe incorrect.".encode()
+        self.assertIn(message, unknown.data)
+        self.assertIn(message, wrong_password.data)
+
+    def test_login_is_limited_per_account_and_ip(self):
+        account_ip = "192.0.2.20"
+        for _ in range(5):
+            response = self.client.post(
+                "/auth/connexion",
+                data={"email": "target@example.fr", "password": "wrong"},
+                environ_base={"REMOTE_ADDR": account_ip},
+            )
+            self.assertEqual(response.status_code, 401)
+        limited_account = self.client.post(
+            "/auth/connexion",
+            data={"email": "target@example.fr", "password": "wrong"},
+            environ_base={"REMOTE_ADDR": account_ip},
+        )
+        self.assertEqual(limited_account.status_code, 429)
+        self.assertIn("X-RateLimit-Limit", limited_account.headers)
+        self.assertIn("Retry-After", limited_account.headers)
+
+        ip = "192.0.2.21"
+        for attempt in range(20):
+            response = self.client.post(
+                "/auth/connexion",
+                data={"email": f"person{attempt}@example.fr", "password": "wrong"},
+                environ_base={"REMOTE_ADDR": ip},
+            )
+            self.assertEqual(response.status_code, 401)
+        limited_ip = self.client.post(
+            "/auth/connexion",
+            data={"email": "another@example.fr", "password": "wrong"},
+            environ_base={"REMOTE_ADDR": ip},
+        )
+        self.assertEqual(limited_ip.status_code, 429)
+
+    def test_login_rotates_session_and_logout_invalidates_old_session(self):
+        self.register("sessionuser", "sessionuser@example.fr")
+        with self.client.session_transaction() as session:
+            session.clear()
+        self.client.get("/auth/connexion")
+        anonymous_sid = self.client.get_cookie("session").value
+        login_response = self.client.post(
+            "/auth/connexion",
+            data={"email": "sessionuser@example.fr", "password": "un-mot-de-passe-solide-123"},
+        )
+        self.assertEqual(login_response.status_code, 302)
+        authenticated_sid = self.client.get_cookie("session").value
+        self.assertNotEqual(anonymous_sid, authenticated_sid)
+
+        self.client.post("/auth/deconnexion")
+        replay_client = self.app.test_client()
+        replay_client.set_cookie("session", authenticated_sid)
+        self.assertEqual(replay_client.get("/auth/profil").status_code, 302)
+
+    def test_session_cookie_has_required_attributes_and_expiration(self):
+        secure_app = create_app(
+            {
+                "TESTING": True,
+                "WTF_CSRF_ENABLED": False,
+                "SQLALCHEMY_DATABASE_URI": "sqlite://",
+                "UPLOAD_FOLDER": self.uploads.name,
+                "SECRET_KEY": "test-secret-key-that-is-long-enough",
+                "FERNET_KEY": Fernet.generate_key().decode(),
+                "SESSION_COOKIE_SECURE": True,
+            }
+        )
+        response = secure_app.test_client().get("/auth/connexion")
+        cookie = response.headers["Set-Cookie"]
+        for attribute in ("HttpOnly", "Secure", "SameSite=Lax", "Expires="):
+            with self.subTest(attribute=attribute):
+                self.assertIn(attribute, cookie)
+
     def test_recipe_detail_comments_and_search_pages_render(self):
         self.register("camille", "camille@example.fr")
         self.assertEqual(self.create_recipe("Velouté de carottes").status_code, 302)
@@ -165,6 +256,7 @@ class AtelierAppTests(unittest.TestCase):
                 "UPLOAD_FOLDER": self.uploads.name,
                 "SECRET_KEY": "test-secret-key-that-is-long-enough",
                 "FERNET_KEY": Fernet.generate_key().decode(),
+                "SESSION_COOKIE_SECURE": False,
             }
         )
         response = protected_app.test_client().post("/auth/inscription", data={})

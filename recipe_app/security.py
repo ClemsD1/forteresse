@@ -4,6 +4,27 @@ import hmac
 
 from cryptography.fernet import Fernet
 from flask import current_app
+from argon2 import PasswordHasher
+from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
+from werkzeug.security import check_password_hash
+
+_password_hasher = PasswordHasher()
+
+
+def hash_password(password):
+    return _password_hasher.hash(password)
+
+
+def verify_password(password_hash, password):
+    if password_hash.startswith("$argon2id$"):
+        try:
+            return _password_hasher.verify(password_hash, password), False
+        except (InvalidHashError, VerificationError, VerifyMismatchError):
+            return False, False
+    try:
+        return check_password_hash(password_hash, password), True
+    except (TypeError, ValueError):
+        return False, False
 
 
 def normalize_email(email):
