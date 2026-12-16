@@ -5,16 +5,33 @@ services:
     environment:
       SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env}
       FERNET_KEY: ${FERNET_KEY:?Set FERNET_KEY in .env}
-      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-https://localhost}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      TRUST_PROXY: "true"
+      RATELIMIT_STORAGE_URI: ${RATELIMIT_STORAGE_URI:-memory://}
       DATABASE_URL: postgresql+psycopg2://${APP_DB_USER:-atelier_app}:${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env}@db:5432/${POSTGRES_DB:-atelier}
       UPLOAD_FOLDER: /app/uploads
-    ports:
-      - "5000:5000"
+    expose:
+      - "5000"
     volumes:
       - avatars:/app/uploads
     depends_on:
       db:
         condition: service_healthy
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./certs:/etc/caddy/certs:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - web
 
   db:
     image: postgres:17-alpine
@@ -37,3 +54,5 @@ services:
 volumes:
   postgres_data:
   avatars:
+  caddy_data:
+  caddy_config:

@@ -1,21 +1,51 @@
 import os
 from pathlib import Path
+from urllib.parse import urlsplit
+from uuid import uuid4
 
 import click
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, abort, jsonify, render_template, request
 from flask_login import LoginManager, current_user
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
+from flask_session import Session
 from flask_sqlalchemy import SQLAlchemy
 from flask_wtf.csrf import CSRFError, CSRFProtect
 from cryptography.fernet import Fernet
 from sqlalchemy.exc import IntegrityError
-from werkzeug.security import generate_password_hash
+from werkzeug.middleware.proxy_fix import ProxyFix
+
+from recipe_app.passwords import hash_password
 
 db = SQLAlchemy()
 csrf = CSRFProtect()
 login_manager = LoginManager()
+limiter = Limiter(key_func=get_remote_address, default_limits=[])
+server_sessions = Session()
 login_manager.login_view = "auth.login"
 login_manager.login_message = "Connectez-vous pour continuer."
 login_manager.login_message_category = "info"
+
+
+def _origin_key(origin):
+    try:
+        parsed = urlsplit(origin)
+        port = parsed.port
+    except ValueError:
+        return None
+    if (
+        parsed.scheme not in {"http", "https"}
+        or parsed.hostname is None
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.path not in {"", "/"}
+        or parsed.query
+        or parsed.fragment
+        or (port is not None and not 1 <= port <= 65535)
+    ):
+        return None
+    effective_port = port or (443 if parsed.scheme == "https" else 80)
+    return parsed.scheme.lower(), parsed.hostname.lower(), effective_port
 
 
 def create_app(test_config=None):
@@ -23,7 +53,14 @@ def create_app(test_config=None):
     app.config.from_mapping(
         SECRET_KEY=os.environ.get("SECRET_KEY"),
         FERNET_KEY=os.environ.get("FERNET_KEY"),
+        PUBLIC_ORIGIN=os.environ.get("PUBLIC_ORIGIN") or None,
+        TRUST_PROXY=os.environ.get("TRUST_PROXY", "false").lower() == "true",
         DEBUG=False,
+        RATELIMIT_STORAGE_URI=os.environ.get("RATELIMIT_STORAGE_URI", "memory://"),
+        SESSION_TYPE="sqlalchemy",
+        SESSION_SQLALCHEMY=db,
+        SESSION_SQLALCHEMY_TABLE="server_sessions",
+        SESSION_PERMANENT=True,
         SQLALCHEMY_DATABASE_URI=os.environ.get(
             "DATABASE_URL", "sqlite:///" + str(Path(app.instance_path) / "atelier.sqlite")
         ),
@@ -32,13 +69,17 @@ def create_app(test_config=None):
         UPLOAD_FOLDER=os.environ.get("UPLOAD_FOLDER", str(Path(app.root_path).parent / "uploads")),
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
-        SESSION_COOKIE_SECURE=os.environ.get("COOKIE_SECURE", "false").lower() == "true",
+        SESSION_COOKIE_SECURE=os.environ.get("COOKIE_SECURE", "true").lower() == "true",
         REMEMBER_COOKIE_HTTPONLY=True,
         REMEMBER_COOKIE_SAMESITE="Lax",
         PERMANENT_SESSION_LIFETIME=60 * 60 * 24 * 7,
     )
     if test_config:
         app.config.update(test_config)
+    if app.config["PUBLIC_ORIGIN"] and _origin_key(app.config["PUBLIC_ORIGIN"]) is None:
+        raise RuntimeError("PUBLIC_ORIGIN doit être une origine HTTP(S) valide.")
+    if app.config["TESTING"]:
+        app.config["SESSION_SQLALCHEMY_TABLE"] = f"server_sessions_test_{uuid4().hex}"
     if not app.config.get("SECRET_KEY") or not app.config.get("FERNET_KEY"):
         raise RuntimeError("SECRET_KEY et FERNET_KEY doivent être configurées.")
     try:
@@ -46,19 +87,25 @@ def create_app(test_config=None):
     except (ValueError, UnicodeEncodeError) as error:
         raise RuntimeError("FERNET_KEY doit être une clé Fernet valide.") from error
 
+    if app.config["TRUST_PROXY"]:
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
+
     Path(app.instance_path).mkdir(parents=True, exist_ok=True)
     Path(app.config["UPLOAD_FOLDER"]).mkdir(parents=True, exist_ok=True)
     db.init_app(app)
     csrf.init_app(app)
     login_manager.init_app(app)
+    limiter.init_app(app)
+    server_sessions.init_app(app)
 
     from recipe_app import models
-    from recipe_app.auth import auth_bp
+    from recipe_app.auth import admin_bp, auth_bp
     from recipe_app.main import main_bp
     from recipe_app.recipes import recipes_bp
 
     app.register_blueprint(main_bp)
     app.register_blueprint(auth_bp, url_prefix="/auth")
+    app.register_blueprint(admin_bp, url_prefix="/auth")
     app.register_blueprint(recipes_bp, url_prefix="/recettes")
 
     @login_manager.user_loader
@@ -77,7 +124,22 @@ def create_app(test_config=None):
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
         response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        if request.is_secure:
+            response.headers.setdefault(
+                "Strict-Transport-Security", "max-age=31536000"
+            )
         return response
+
+    @app.before_request
+    def verify_request_origin():
+        if request.method not in app.config["WTF_CSRF_METHODS"]:
+            return
+        origin = request.headers.get("Origin")
+        if origin is None:
+            return
+        expected_origin = app.config["PUBLIC_ORIGIN"] or request.host_url
+        if _origin_key(origin) != _origin_key(expected_origin):
+            abort(403)
 
     @app.errorhandler(CSRFError)
     def csrf_error(error):
@@ -118,6 +180,13 @@ def create_app(test_config=None):
             return jsonify(error="internal_server_error", message=message), 500
         return render_template("error.html", title="Erreur interne", message=message), 500
 
+    @app.errorhandler(429)
+    def too_many_requests(_error):
+        message = "Trop de tentatives de connexion. Réessayez dans une minute."
+        if request.path.startswith("/recettes/api/"):
+            return jsonify(error="too_many_requests", message=message), 429
+        return render_template("error.html", title="Trop de tentatives", message=message), 429
+
     @app.cli.command("init-db")
     def init_db_command():
         """Create the database tables."""
@@ -149,7 +218,7 @@ def create_app(test_config=None):
             email_encrypted=encrypt_email(normalized_email),
             email_lookup=email_fingerprint(normalized_email),
             username=username.strip(),
-            password_hash=generate_password_hash(password),
+            password_hash=hash_password(password),
             role="admin",
         )
         db.session.add(admin)

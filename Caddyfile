@@ -1,0 +1,8 @@
+http://localhost {
+    redir https://localhost{uri} permanent
+}
+
+https://localhost {
+    tls /etc/caddy/certs/localhost.pem /etc/caddy/certs/localhost-key.pem
+    reverse_proxy web:5000
+}

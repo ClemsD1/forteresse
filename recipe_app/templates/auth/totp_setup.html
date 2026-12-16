@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Double authentification — L'Atelier{% endblock %}
+{% block content %}
+<section class="page-intro"><span class="eyebrow"><span class="eyebrow-line"></span> SÉCURITÉ DU COMPTE</span><h1>La double<br><em>clé.</em></h1><p>Protégez votre compte avec une application d'authentification compatible TOTP.</p></section>
+<section class="profile-panel">
+  {% if factor and factor.enabled %}
+    <h2>Double authentification activée</h2>
+    <p>À chaque connexion, saisissez un code de votre application ou un code de secours à usage unique.</p>
+    <h3>Changer ou retirer la clé</h3>
+    <p>Confirmez votre mot de passe et un code actuel. Si vous avez perdu votre téléphone, utilisez un code de secours non utilisé.</p>
+    <form action="{{ url_for('auth.disable_totp') }}" method="post" class="form-stack">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label>Mot de passe<input type="password" name="password" maxlength="128" autocomplete="current-password" required></label>
+      <label>Code d'authentification ou de secours<input type="text" name="code" maxlength="32" autocomplete="one-time-code" required></label>
+      <button class="button button-dark" type="submit">Désactiver la double authentification</button>
+    </form>
+  {% elif qr_data_url %}
+    <h2>Scannez ce QR code</h2>
+    <p>Ajoutez L'Atelier dans votre application d'authentification. Vous pouvez aussi saisir cette clé manuellement :</p>
+    <p><img src="{{ qr_data_url }}" alt="QR code d'activation TOTP" width="220" height="220"></p>
+    <p><code>{{ pending_secret }}</code></p>
+    <form action="{{ url_for('auth.confirm_totp_enrollment') }}" method="post" class="form-stack">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label>Code à 6 chiffres de l'application<input type="text" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required></label>
+      <button class="button button-dark" type="submit">Confirmer l'activation</button>
+    </form>
+  {% else %}
+    <h2>Pas encore activée</h2>
+    <p>Confirmez votre mot de passe, scannez le QR code puis validez un premier code. Nous afficherons alors vos codes de secours une seule fois.</p>
+    <form action="{{ url_for('auth.start_totp_enrollment') }}" method="post" class="form-stack">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label>Mot de passe<input type="password" name="password" maxlength="128" autocomplete="current-password" required></label>
+      <button class="button button-dark" type="submit">Configurer avec un QR code <span>↗</span></button>
+    </form>
+  {% endif %}
+  <div class="profile-actions"><a class="underlink" href="{{ url_for('auth.profile') }}">← Retour au profil</a></div>
+</section>
+{% endblock %}

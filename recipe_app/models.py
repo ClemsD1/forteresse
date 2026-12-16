@@ -31,6 +31,21 @@ class User(UserMixin, db.Model):
         return decrypt_email(self.email_encrypted)
 
 
+class TotpFactor(db.Model):
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id", ondelete="CASCADE"), primary_key=True)
+    secret_encrypted = db.Column(db.LargeBinary)
+    pending_secret_encrypted = db.Column(db.LargeBinary)
+    pending_expires_at = db.Column(db.Integer)
+    enabled = db.Column(db.Boolean, nullable=False, default=False)
+
+
+class RecoveryCode(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id", ondelete="CASCADE"), nullable=False, index=True)
+    code_hash = db.Column(db.String(255), nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
+
+
 class Recipe(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     title = db.Column(db.String(100), nullable=False, index=True)

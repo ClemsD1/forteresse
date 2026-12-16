@@ -22,6 +22,18 @@ def decrypt_email(encrypted_email):
     return _fernet().decrypt(encrypted_email).decode("utf-8")
 
 
+def encrypt_totp_secret(secret):
+    return _fernet().encrypt(f"totp-v1:{secret}".encode("utf-8"))
+
+
+def decrypt_totp_secret(encrypted_secret):
+    plaintext = _fernet().decrypt(encrypted_secret).decode("utf-8")
+    prefix = "totp-v1:"
+    if not plaintext.startswith(prefix):
+        raise ValueError("Format de secret TOTP chiffré invalide.")
+    return plaintext[len(prefix):]
+
+
 def email_fingerprint(email):
     encryption_key = base64.urlsafe_b64decode(current_app.config["FERNET_KEY"].encode("ascii"))
     lookup_key = hashlib.sha256(encryption_key + b"email-lookup-v1").digest()

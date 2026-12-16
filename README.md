@@ -4,7 +4,7 @@ Application web de partage de recettes construite avec Flask, PostgreSQL, SQLAlc
 
 ## Démarrer avec Docker
 
-Prérequis : Docker Desktop avec le plugin Compose.
+Prérequis : Docker Desktop avec le plugin Compose et `mkcert` (sur Windows : `winget install FiloSottile.mkcert`).
 
 1. Copier `.env.example` vers `.env`.
 2. Générer les secrets (Python installé suffit ; aucune dépendance du projet n'est requise) :
@@ -14,23 +14,34 @@ Prérequis : Docker Desktop avec le plugin Compose.
    python -c "import base64, secrets; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())"
    ```
 
-3. Renseigner les résultats comme valeurs de `SECRET_KEY` et `FERNET_KEY` dans `.env`, puis définir deux mots de passe PostgreSQL longs et différents : `POSTGRES_PASSWORD` pour l'administrateur d'initialisation et `APP_DB_PASSWORD` pour le compte utilisé par l'application.
+3. Renseigner les résultats comme valeurs de `SECRET_KEY` et `FERNET_KEY` dans `.env`, puis définir deux mots de passe PostgreSQL longs et différents : `POSTGRES_PASSWORD` pour l'administrateur d'initialisation et `APP_DB_PASSWORD` pour le compte utilisé par l'application. Garder `PUBLIC_ORIGIN=https://localhost` et `COOKIE_SECURE=true`.
 
    La clé Fernet est une valeur Base64 URL-safe aléatoire de 32 octets. Sa génération avec la bibliothèque standard évite d'avoir à installer `cryptography` dans le Python global de votre ordinateur.
-4. Construire et démarrer les services :
+4. Installer et approuver l'autorité locale de mkcert, puis générer un certificat pour le nom utilisé dans le navigateur :
+
+   ```powershell
+   mkcert -install
+   New-Item -ItemType Directory -Force .\certs
+   mkcert -cert-file .\certs\localhost.pem -key-file .\certs\localhost-key.pem localhost
+   ```
+
+   `mkcert -install` ajoute son autorité locale au magasin de certificats de confiance Windows. Les certificats et clés du dossier `certs` sont ignorés par Git : ne les partagez pas.
+5. Construire et démarrer les services :
 
    ```powershell
    docker compose up --build
    ```
 
-5. Ouvrir [http://localhost:5000](http://localhost:5000).
-6. Dans un second terminal, créer le compte administrateur initial :
+6. Ouvrir [https://localhost](https://localhost). `http://localhost` redirige vers HTTPS ; Caddy termine TLS avec le certificat mkcert et relaie les requêtes vers Flask. Le port Flask n'est pas publié sur l'hôte.
+7. Dans un second terminal, créer le compte administrateur initial :
 
    ```powershell
    docker compose exec web flask --app wsgi create-admin
    ```
 
-Les services utilisent un volume nommé pour la base PostgreSQL et un autre pour les avatars. Le serveur HTTP du conteneur est Waitress ; `init-db` crée les tables au démarrage. Pour un vrai produit, remplacez cette initialisation par des migrations versionnées. Derrière un reverse proxy HTTPS, configurez `COOKIE_SECURE=true` dans `.env`.
+Les services utilisent des volumes nommés pour PostgreSQL, les avatars et l'état Caddy. Le serveur HTTP du conteneur est Waitress ; `init-db` crée les tables au démarrage. Pour un vrai produit, remplacez cette initialisation par des migrations versionnées. Flask fait confiance à un seul proxy configuré par Compose pour détecter HTTPS ; il n'envoie `Strict-Transport-Security: max-age=31536000` que sur les requêtes HTTPS. En déploiement avec un autre proxy, configurez `TRUST_PROXY` seulement si l'application n'est accessible qu'à travers ce proxy, puis définissez `PUBLIC_ORIGIN` sur l'origine HTTPS publique.
+
+La connexion limite les échecs à 5 par minute et par compte et 20 par minute et par adresse IP. La vérification TOTP et les codes de secours ont les mêmes limites. Le stockage des compteurs est en mémoire par défaut ; configurez `RATELIMIT_STORAGE_URI` avec un Redis partagé pour les déploiements multi-instance ou pour conserver les compteurs après redémarrage. Les sessions sont stockées dans PostgreSQL, renouvelées à l'authentification et révoquées à la déconnexion ; exécutez régulièrement `flask --app wsgi session_cleanup` pour purger les sessions expirées.
 
 Les erreurs internes renvoient un message générique aux visiteurs. Flask journalise le détail et la trace côté serveur ; le mode debug est désactivé par défaut. N'activez `--debug` que pour le développement local, jamais sur le serveur de production.
 
@@ -46,6 +57,7 @@ py -m venv .venv
 pip install -r requirements.txt
 $env:SECRET_KEY = (py -c "import secrets; print(secrets.token_hex(32))")
 $env:FERNET_KEY = (py -c "import base64, secrets; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())")
+$env:COOKIE_SECURE = "false" # HTTP uniquement pour le développement local
 flask --app wsgi init-db
 flask --app wsgi run --debug
 ```
@@ -55,13 +67,15 @@ Dans un autre terminal activé, créer un administrateur avec `flask --app wsgi 
 ## Fonctionnalités
 
 - Inscription, connexion, déconnexion par formulaire POST et profil membre.
-- Rôles `user` et `admin`, administration protégée et modération des recettes.
-- CRUD des recettes de l'auteur (titre, histoire, catégorie, ingrédients, étapes, durée et portions).
+- Double authentification TOTP activable depuis le profil après confirmation du mot de passe : QR code confirmé avant activation, code à usage unique demandé à la connexion avec une tolérance d'un intervalle de 30 secondes, et dix codes de secours Argon2id à usage unique. Le secret TOTP est chiffré avec Fernet dans la table `totp_factor`; sauvegardez `FERNET_KEY` durablement. Un code de secours permet de se connecter en cas de perte du téléphone, puis de désactiver et reconfigurer le facteur après confirmation du mot de passe et d'un autre code.
+- Rôles `user` et `admin` : les routes d'administration sont regroupées dans un blueprint refusé par défaut aux anonymes et aux membres ; seuls les admins peuvent ouvrir `/auth/admin` ou modérer les recettes.
+- Fiches et API de recettes publiques ; modification et suppression réservées à l'auteur ou à l'admin. Les formulaires n'acceptent qu'une liste explicite de champs et fixent l'auteur au compte connecté.
 - Commentaires partagés, recherche plein texte simple et filtre par catégorie en base de données.
 - Avatar JPEG/PNG/WebP : taille HTTP limitée, vérification du contenu, conversion en WebP et nom de fichier aléatoire.
 - API JSON publique : `GET /recettes/api/recipes`, `GET /recettes/api/recipes/<id>`.
-- Protection CSRF, requêtes ORM paramétrées, mots de passe hachés, cookies de session HttpOnly/SameSite, en-têtes de sécurité et contrôle des accès par propriétaire.
+- Protection CSRF par jeton sur les méthodes de modification, vérification de l'Origin lorsqu'il est envoyé, cookies de session HttpOnly/SameSite/Secure, HSTS sur HTTPS, requêtes ORM paramétrées, mots de passe de 12 à 128 caractères sans règles de composition, hachés avec Argon2id et un sel aléatoire (les anciens hashes Werkzeug sont mis à niveau à la prochaine connexion réussie), en-têtes de sécurité et contrôle des accès par propriétaire.
 - Les e-mails sont chiffrés avec Fernet dans la colonne `email_encrypted`. Une empreinte HMAC distincte (`email_lookup`) permet l'unicité et la connexion sans stocker l'adresse en clair. Les deux clés proviennent de variables d'environnement ; sauvegardez `FERNET_KEY` séparément et durablement, car sa perte empêche de déchiffrer les e-mails.
+- Le secret TOTP actif et le secret d'enrôlement en attente sont chiffrés avec `FERNET_KEY`. Les codes de secours sont affichés une seule fois et stockés uniquement sous forme de hachages Argon2id.
 
 ## Parcours d'essai
 

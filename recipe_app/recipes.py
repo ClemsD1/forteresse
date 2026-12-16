@@ -63,6 +63,15 @@ def _serialize_recipe(recipe):
     }
 
 
+def _recipe_for_mutation(recipe_id):
+    recipe = db.session.get(Recipe, recipe_id)
+    if recipe is None:
+        abort(404)
+    if recipe.user_id != current_user.id and current_user.role != "admin":
+        abort(403)
+    return recipe
+
+
 @recipes_bp.route("/nouvelle", methods=["GET", "POST"])
 @login_required
 def create():
@@ -90,11 +99,7 @@ def detail(recipe_id):
 @recipes_bp.route("/<int:recipe_id>/modifier", methods=["GET", "POST"])
 @login_required
 def edit(recipe_id):
-    recipe = db.session.get(Recipe, recipe_id)
-    if recipe is None:
-        abort(404)
-    if recipe.user_id != current_user.id and current_user.role != "admin":
-        abort(403)
+    recipe = _recipe_for_mutation(recipe_id)
     if request.method == "POST":
         _, errors = _recipe_from_form(recipe)
         if errors:
@@ -110,11 +115,7 @@ def edit(recipe_id):
 @recipes_bp.post("/<int:recipe_id>/supprimer")
 @login_required
 def delete(recipe_id):
-    recipe = db.session.get(Recipe, recipe_id)
-    if recipe is None:
-        abort(404)
-    if recipe.user_id != current_user.id and current_user.role != "admin":
-        abort(403)
+    recipe = _recipe_for_mutation(recipe_id)
     db.session.delete(recipe)
     db.session.commit()
     flash("La recette a été supprimée.", "success")

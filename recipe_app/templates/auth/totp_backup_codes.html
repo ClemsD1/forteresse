@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Codes de secours — L'Atelier{% endblock %}
+{% block content %}
+<section class="page-intro"><span class="eyebrow"><span class="eyebrow-line"></span> À CONSERVER EN LIEU SÛR</span><h1>Vos codes<br><em>de secours.</em></h1><p>Enregistrez-les maintenant. Chaque code ne fonctionne qu'une fois et ils ne seront plus affichés.</p></section>
+<section class="profile-panel">
+  <ul class="recovery-codes">{% for code in backup_codes %}<li><code>{{ code }}</code></li>{% endfor %}</ul>
+  <p>Les codes sont enregistrés sous forme de hachages Argon2id. Ils ne peuvent pas être récupérés depuis votre profil.</p>
+  <div class="profile-actions"><a class="button button-dark" href="{{ url_for('auth.profile') }}">J'ai sauvegardé mes codes</a></div>
+</section>
+{% endblock %}

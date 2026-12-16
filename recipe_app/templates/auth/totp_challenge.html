@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Vérification en deux étapes — L'Atelier{% endblock %}
+{% block content %}
+<section class="auth-layout">
+  <div class="auth-art"><span class="eyebrow">UN DERNIER PETIT PAS</span><div class="auth-art-mark">✳</div><h2>Votre compte,<br>bien <em>protégé.</em></h2><p>Ouvrez votre application d'authentification ou utilisez un code de secours.</p><span class="auth-art-foot">À TABLE, LES AMIS. &nbsp; — L'ATELIER</span></div>
+  <div class="auth-form-wrap"><span class="eyebrow"><span class="eyebrow-line"></span> VÉRIFICATION</span><h1>La double<br><em>clé.</em></h1><p class="form-intro">Saisissez le code à 6 chiffres de votre application, ou l'un de vos codes de secours.</p>
+    <form method="post" class="form-stack">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label>Code d'authentification ou de secours<input type="text" name="code" inputmode="text" autocomplete="one-time-code" maxlength="32" required autofocus></label>
+      <button class="button button-dark button-wide" type="submit">Vérifier <span>↗</span></button>
+    </form>
+    <p class="auth-switch"><a href="{{ url_for('auth.login') }}">Recommencer la connexion</a></p>
+  </div>
+</section>
+{% endblock %}
