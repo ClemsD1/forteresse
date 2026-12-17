@@ -16,7 +16,12 @@ from sqlalchemy.exc import IntegrityError
 
 from recipe_app import db, limiter, login_manager
 from recipe_app.models import RecoveryCode, TotpFactor, User
-from recipe_app.passwords import hash_password, password_needs_rehash, verify_password
+from recipe_app.passwords import (
+    DUMMY_PASSWORD_HASH,
+    hash_password,
+    password_needs_rehash,
+    verify_password,
+)
 from recipe_app.security import (
     decrypt_totp_secret,
     email_fingerprint,
@@ -67,6 +72,16 @@ def _regenerate_session():
 
 
 @auth_bp.route("/inscription", methods=["GET", "POST"])
+@limiter.limit(
+    "20 per minute",
+    key_func=get_remote_address,
+    methods=["POST"],
+)
+@limiter.limit(
+    "5 per minute",
+    key_func=_login_account_key,
+    methods=["POST"],
+)
 def register():
     if current_user.is_authenticated:
         return redirect(url_for("main.index"))
@@ -132,7 +147,16 @@ def login():
         email = normalize_email(request.form.get("email", ""))
         password = request.form.get("password", "")
         user = User.query.filter_by(email_lookup=email_fingerprint(email)).first()
-        if len(password) > 128 or user is None or not verify_password(user.password_hash, password):
+        if len(password) > 128:
+            flash("Adresse e-mail ou mot de passe incorrect.", "error")
+            return render_template("auth/login.html", next_url=next_url), 401
+
+        if user is None:
+            verify_password(DUMMY_PASSWORD_HASH, password)
+            flash("Adresse e-mail ou mot de passe incorrect.", "error")
+            return render_template("auth/login.html", next_url=next_url), 401
+
+        if not verify_password(user.password_hash, password):
             flash("Adresse e-mail ou mot de passe incorrect.", "error")
             return render_template("auth/login.html", next_url=next_url), 401
         if password_needs_rehash(user.password_hash):

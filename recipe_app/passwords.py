@@ -1,3 +1,5 @@
+import secrets
+
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 from werkzeug.security import check_password_hash
@@ -7,6 +9,9 @@ _password_hasher = PasswordHasher()
 
 def hash_password(password):
     return _password_hasher.hash(password)
+
+
+DUMMY_PASSWORD_HASH = hash_password(secrets.token_urlsafe(32))
 
 
 def verify_password(stored_hash, password):
