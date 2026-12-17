@@ -1,24 +1,16 @@
 from flask import Blueprint, abort, render_template, request
-from sqlalchemy import or_
-
-from recipe_app.models import Recipe, RECIPE_CATEGORIES
+from recipe_app.recipe_services import find_recipes
 
 main_bp = Blueprint("main", __name__)
 
 
-@main_bp.get("/")
-def index():
+@main_bp.get("/", endpoint="index")
+def homepage():
     term = request.args.get("q", "").strip()[:80]
     category = request.args.get("category", "")
-    query = Recipe.query
-    if term:
-        pattern = f"%{term}%"
-        query = query.filter(or_(Recipe.title.ilike(pattern), Recipe.description.ilike(pattern)))
-    if category in RECIPE_CATEGORIES:
-        query = query.filter_by(category=category)
-    elif category:
+    recipes = find_recipes(term, category, 24)
+    if recipes is None:
         abort(400, description="Catégorie inconnue.")
-    recipes = query.order_by(Recipe.created_at.desc()).limit(24).all()
     return render_template(
         "main/index.html", recipes=recipes, search_term=term, selected_category=category
     )

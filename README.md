@@ -93,12 +93,27 @@ Dans un autre terminal activé, créer un administrateur avec `flask --app wsgi 
 
 ## Parcours d'essai
 
-1. Créer deux comptes membres et un compte admin.
-2. Publier une recette avec le premier compte, puis la retrouver sans connexion via la recherche ou l'API.
-3. Modifier la recette avec son auteur ; vérifier qu'un autre membre ne peut ni la modifier ni la supprimer.
-4. Ajouter un commentaire et un avatar, puis consulter `/auth/admin` avec l'administrateur.
+1. Depuis `https://localhost`, créer deux comptes membres de démonstration avec les pseudos `alice` et `bruno` et les adresses d'exemple réservées `alice@example.com` et `bruno@example.com`. Choisir deux mots de passe distincts de 12 caractères minimum ; aucun mot de passe de démonstration réutilisable n'est fourni.
+2. Publier une recette avec Alice, puis la retrouver sans connexion via la recherche ou l'API. Se connecter avec Bruno et vérifier qu'il reçoit une réponse 403 lorsqu'il tente de modifier ou supprimer la recette d'Alice.
+3. Ajouter un commentaire et un avatar avec Bruno. Créer l'administrateur initial avec la commande `docker compose exec web flask --app wsgi create-admin`, puis consulter `/auth/admin` et vérifier qu'un membre ordinaire reçoit 403.
 
 Les routes de modification/suppression et les commentaires utilisent des formulaires POST avec jeton CSRF. Les routes de lecture JSON ne nécessitent pas d'authentification.
+
+## Documentation Swagger
+
+Après le démarrage de l'application, ouvrir [https://localhost/docs/](https://localhost/docs/) pour explorer la spécification OpenAPI interactive. Le document JSON est disponible à [https://localhost/openapi.json](https://localhost/openapi.json). Il décrit les routes HTML, comptes, recettes, paramètres, formulaires, authentification par session et réponses HTTP.
+
+## Utilisation de l'IA
+
+Une aide partielle de Copilot dans VS Code a été utilisée pendant le développement :
+
+- investigation de problèmes et d'échecs CI, puis vérification des corrections ;
+- amélioration et exécution des tests de sécurité et de comportement ;
+- intégration et durcissement du pipeline GitHub Actions ;
+- audit et verrouillage des dépendances ;
+- préparation du rapport de tri ZAP et de sa justification.
+
+Les éléments vérifiables sont l'historique Git, les [runs du pipeline](https://github.com/ClemsD1/forteresse/actions) et les tests exécutables avec la commande ci-dessous. Les choix et changements ont été relus par l'équipe ; l'IA a servi d'assistant et ne remplace ni la revue humaine ni la validation de la démonstration.
 
 ## Tests
 

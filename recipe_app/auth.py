@@ -534,8 +534,8 @@ def download_avatar(filename):
     return _send_avatar(filename, as_attachment=True)
 
 
-@admin_bp.get("/admin")
-def index():
+@admin_bp.get("/admin", endpoint="index")
+def admin_dashboard():
     from recipe_app.models import Recipe
 
     users = User.query.order_by(User.created_at.desc()).limit(100).all()

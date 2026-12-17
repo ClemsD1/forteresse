@@ -117,6 +117,77 @@ class AtelierAppTests(unittest.TestCase):
         self.assertEqual(missing_recipe.status_code, 404)
         self.assertEqual(missing_recipe.mimetype, "application/json")
 
+    def test_openapi_documents_every_application_route_and_swagger_ui_is_available(self):
+        response = self.client.get("/openapi.json")
+        self.assertEqual(response.status_code, 200)
+        specification = response.get_json()
+        response.close()
+        self.assertEqual(specification["openapi"], "3.0.3")
+
+        documented_routes = {
+            (path, method.upper())
+            for path, operations in specification["paths"].items()
+            for method in operations
+        }
+        registered_routes = set()
+        for rule in self.app.url_map.iter_rules():
+            if rule.endpoint in {"static", "swagger_ui.show"}:
+                continue
+            path = re.sub(r"<(?:[^:>]+:)?([^>]+)>", r"{\1}", rule.rule)
+            registered_routes.update(
+                (path, method)
+                for method in rule.methods - {"HEAD", "OPTIONS"}
+            )
+        self.assertEqual(documented_routes, registered_routes)
+
+        for operations in specification["paths"].values():
+            for operation in operations.values():
+                self.assertTrue(operation["summary"])
+                self.assertTrue(operation["responses"])
+
+        docs = self.client.get("/docs/")
+        self.assertEqual(docs.status_code, 200)
+        self.assertIn(b"swagger-ui-bundle.js", docs.data)
+        docs_csp = docs.headers["Content-Security-Policy"]
+        self.assertIn("style-src 'self' 'unsafe-inline'", docs_csp)
+        self.assertIn("script-src 'self'", docs_csp)
+        docs.close()
+        home = self.client.get("/")
+        self.assertNotIn(
+            "unsafe-inline", home.headers["Content-Security-Policy"]
+        )
+        home.close()
+        swagger_config = self.client.get("/static/js/swagger-ui-init.js")
+        self.assertEqual(swagger_config.status_code, 200)
+        self.assertIn(b"/openapi.json", swagger_config.data)
+        swagger_config.close()
+        swagger_bundle = self.client.get("/swagger-assets/swagger-ui-bundle.js")
+        self.assertEqual(swagger_bundle.status_code, 200)
+        swagger_bundle.close()
+
+    def test_documented_demo_accounts_can_register(self):
+        accounts = (
+            ("alice", "alice@example.com"),
+            ("bruno", "bruno@example.com"),
+        )
+        for username, email in accounts:
+            response = self.app.test_client().post(
+                "/auth/inscription",
+                data={
+                    "username": username,
+                    "email": email,
+                    "password": "un-mot-de-passe-solide-123",
+                    "password_confirmation": "un-mot-de-passe-solide-123",
+                },
+                follow_redirects=True,
+            )
+            self.assertEqual(response.status_code, 200)
+        with self.app.app_context():
+            self.assertEqual(
+                [user.username for user in User.query.order_by(User.username).all()],
+                ["alice", "bruno"],
+            )
+
     def test_aes_gcm_encrypts_email_and_totp_with_distinct_nonces(self):
         with self.app.app_context():
             first_email = encrypt_email("camille@example.fr")

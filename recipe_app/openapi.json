@@ -1,0 +1,747 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "L'Atelier — API et routes web",
+    "version": "1.0.0",
+    "description": "Documentation des routes HTML et JSON de L'Atelier. Les mutations utilisent des formulaires URL-encoded ou multipart et exigent un jeton CSRF lorsqu'il est activé. Les réponses 302 des pages protégées redirigent vers la connexion."
+  },
+  "servers": [
+    {
+      "url": "/"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Pages",
+      "description": "Pages publiques de l'application."
+    },
+    {
+      "name": "Authentification",
+      "description": "Inscription, connexion, sessions et double authentification."
+    },
+    {
+      "name": "Compte",
+      "description": "Profil, avatar et suppression du compte."
+    },
+    {
+      "name": "Administration",
+      "description": "Routes réservées aux administrateurs."
+    },
+    {
+      "name": "Recettes",
+      "description": "Consultation et gestion des recettes et commentaires."
+    },
+    {
+      "name": "API recettes",
+      "description": "API JSON publique de recherche et lecture des recettes."
+    },
+    {
+      "name": "Documentation",
+      "description": "Documentation OpenAPI et interface Swagger UI."
+    }
+  ],
+  "paths": {
+    "/": {
+      "get": {
+        "tags": ["Pages"],
+        "summary": "Afficher et rechercher les recettes",
+        "parameters": [
+          {"$ref": "#/components/parameters/SearchTerm"},
+          {"$ref": "#/components/parameters/Category"}
+        ],
+        "responses": {
+          "200": {"$ref": "#/components/responses/Html"},
+          "400": {"$ref": "#/components/responses/BadRequest"}
+        }
+      }
+    },
+    "/conseils": {
+      "get": {
+        "tags": ["Pages"],
+        "summary": "Afficher le carnet de conseils",
+        "responses": {"200": {"$ref": "#/components/responses/Html"}}
+      }
+    },
+    "/a-propos": {
+      "get": {
+        "tags": ["Pages"],
+        "summary": "Afficher la présentation de l'application",
+        "responses": {"200": {"$ref": "#/components/responses/Html"}}
+      }
+    },
+    "/confidentialite": {
+      "get": {
+        "tags": ["Pages"],
+        "summary": "Afficher la politique de confidentialité",
+        "responses": {"200": {"$ref": "#/components/responses/Html"}}
+      }
+    },
+    "/auth/inscription": {
+      "get": {
+        "tags": ["Authentification"],
+        "summary": "Afficher le formulaire d'inscription",
+        "responses": {"200": {"$ref": "#/components/responses/Html"}}
+      },
+      "post": {
+        "tags": ["Authentification"],
+        "summary": "Créer un compte utilisateur",
+        "description": "Le pseudo doit contenir 3 à 40 caractères autorisés, le mot de passe 12 à 128 caractères. Succès : connexion automatique puis redirection.",
+        "requestBody": {"$ref": "#/components/requestBodies/RegistrationForm"},
+        "responses": {
+          "302": {"$ref": "#/components/responses/Redirect"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/auth/connexion": {
+      "get": {
+        "tags": ["Authentification"],
+        "summary": "Afficher le formulaire de connexion",
+        "parameters": [{"$ref": "#/components/parameters/NextUrl"}],
+        "responses": {"200": {"$ref": "#/components/responses/Html"}}
+      },
+      "post": {
+        "tags": ["Authentification"],
+        "summary": "Ouvrir une session utilisateur",
+        "description": "Les identifiants incorrects partagent une réponse générique. Limites : 5 échecs par compte et par minute, 20 par adresse IP et par minute.",
+        "requestBody": {"$ref": "#/components/requestBodies/LoginForm"},
+        "responses": {
+          "302": {"$ref": "#/components/responses/Redirect"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "429": {"$ref": "#/components/responses/TooManyRequests"}
+        }
+      }
+    },
+    "/auth/connexion/verification": {
+      "get": {
+        "tags": ["Authentification"],
+        "summary": "Afficher la vérification TOTP",
+        "description": "Nécessite une étape de connexion par mot de passe en attente.",
+        "responses": {
+          "200": {"$ref": "#/components/responses/Html"},
+          "302": {"$ref": "#/components/responses/Redirect"}
+        }
+      },
+      "post": {
+        "tags": ["Authentification"],
+        "summary": "Vérifier le code TOTP ou de secours",
+        "description": "Les codes de secours sont à usage unique. Limites : 5 échecs par compte et par minute, 20 par adresse IP et par minute.",
+        "requestBody": {"$ref": "#/components/requestBodies/TotpCodeForm"},
+        "responses": {
+          "302": {"$ref": "#/components/responses/Redirect"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "429": {"$ref": "#/components/responses/TooManyRequests"}
+        }
+      }
+    },
+    "/auth/totp": {
+      "get": {
+        "tags": ["Authentification"],
+        "summary": "Afficher la configuration de la double authentification",
+        "security": [{"cookieAuth": []}],
+        "responses": {
+          "200": {"$ref": "#/components/responses/Html"},
+          "302": {"$ref": "#/components/responses/LoginRedirect"}
+        }
+      }
+    },
+    "/auth/totp/activer": {
+      "post": {
+        "tags": ["Authentification"],
+        "summary": "Démarrer l'inscription TOTP",
+        "security": [{"cookieAuth": []}],
+        "requestBody": {"$ref": "#/components/requestBodies/PasswordForm"},
+        "responses": {
+          "302": {"$ref": "#/components/responses/Redirect"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "429": {"$ref": "#/components/responses/TooManyRequests"}
+        }
+      }
+    },
+    "/auth/totp/confirmer": {
+      "post": {
+        "tags": ["Authentification"],
+        "summary": "Confirmer le code TOTP et activer la double authentification",
+        "security": [{"cookieAuth": []}],
+        "requestBody": {"$ref": "#/components/requestBodies/TotpCodeForm"},
+        "responses": {
+          "200": {"$ref": "#/components/responses/Html"},
+          "302": {"$ref": "#/components/responses/Redirect"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "429": {"$ref": "#/components/responses/TooManyRequests"}
+        }
+      }
+    },
+    "/auth/totp/desactiver": {
+      "post": {
+        "tags": ["Authentification"],
+        "summary": "Désactiver la double authentification",
+        "security": [{"cookieAuth": []}],
+        "requestBody": {"$ref": "#/components/requestBodies/DisableTotpForm"},
+        "responses": {
+          "302": {"$ref": "#/components/responses/Redirect"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "429": {"$ref": "#/components/responses/TooManyRequests"}
+        }
+      }
+    },
+    "/auth/deconnexion": {
+      "post": {
+        "tags": ["Authentification"],
+        "summary": "Fermer la session",
+        "security": [{"cookieAuth": []}],
+        "requestBody": {"$ref": "#/components/requestBodies/CsrfForm"},
+        "responses": {
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "302": {
+            "description": "Session fermée ; redirection vers l'accueil.",
+            "headers": {"Location": {"schema": {"type": "string"}}}
+          }
+        }
+      }
+    },
+    "/auth/profil": {
+      "get": {
+        "tags": ["Compte"],
+        "summary": "Afficher le profil",
+        "security": [{"cookieAuth": []}],
+        "responses": {
+          "200": {"$ref": "#/components/responses/Html"},
+          "302": {"$ref": "#/components/responses/LoginRedirect"}
+        }
+      },
+      "post": {
+        "tags": ["Compte"],
+        "summary": "Téléverser un avatar",
+        "description": "Formats JPEG, PNG ou WebP. Taille maximale de la requête : 4 Mio.",
+        "security": [{"cookieAuth": []}],
+        "requestBody": {"$ref": "#/components/requestBodies/AvatarForm"},
+        "responses": {
+          "302": {"$ref": "#/components/responses/Redirect"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "413": {"$ref": "#/components/responses/PayloadTooLarge"}
+        }
+      }
+    },
+    "/auth/supprimer-compte": {
+      "post": {
+        "tags": ["Compte"],
+        "summary": "Supprimer le compte et ses données",
+        "description": "Exige le mot de passe courant et la confirmation littérale SUPPRIMER.",
+        "security": [{"cookieAuth": []}],
+        "requestBody": {"$ref": "#/components/requestBodies/DeleteAccountForm"},
+        "responses": {
+          "302": {"$ref": "#/components/responses/Redirect"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
+    "/auth/avatar/{filename}": {
+      "get": {
+        "tags": ["Compte"],
+        "summary": "Afficher un avatar public",
+        "parameters": [{"$ref": "#/components/parameters/AvatarFilename"}],
+        "responses": {
+          "200": {"$ref": "#/components/responses/Image"},
+          "404": {"$ref": "#/components/responses/NotFound"}
+        }
+      }
+    },
+    "/auth/avatar/{filename}/download": {
+      "get": {
+        "tags": ["Compte"],
+        "summary": "Télécharger un avatar public",
+        "parameters": [{"$ref": "#/components/parameters/AvatarFilename"}],
+        "responses": {
+          "200": {"$ref": "#/components/responses/Image"},
+          "404": {"$ref": "#/components/responses/NotFound"}
+        }
+      }
+    },
+    "/auth/admin": {
+      "get": {
+        "tags": ["Administration"],
+        "summary": "Afficher le tableau de bord d'administration",
+        "description": "Les utilisateurs authentifiés sans rôle admin reçoivent 403 ; les visiteurs anonymes sont redirigés vers la connexion.",
+        "security": [{"cookieAuth": []}],
+        "responses": {
+          "200": {"$ref": "#/components/responses/Html"},
+          "302": {"$ref": "#/components/responses/LoginRedirect"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      }
+    },
+    "/auth/admin/recettes/{recipe_id}/supprimer": {
+      "post": {
+        "tags": ["Administration"],
+        "summary": "Supprimer une recette en tant qu'administrateur",
+        "security": [{"cookieAuth": []}],
+        "parameters": [{"$ref": "#/components/parameters/RecipeId"}],
+        "requestBody": {"$ref": "#/components/requestBodies/CsrfForm"},
+        "responses": {
+          "302": {"$ref": "#/components/responses/Redirect"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"}
+        }
+      }
+    },
+    "/recettes/nouvelle": {
+      "get": {
+        "tags": ["Recettes"],
+        "summary": "Afficher le formulaire de création",
+        "security": [{"cookieAuth": []}],
+        "responses": {
+          "200": {"$ref": "#/components/responses/Html"},
+          "302": {"$ref": "#/components/responses/LoginRedirect"}
+        }
+      },
+      "post": {
+        "tags": ["Recettes"],
+        "summary": "Créer une recette pour l'utilisateur connecté",
+        "security": [{"cookieAuth": []}],
+        "requestBody": {"$ref": "#/components/requestBodies/RecipeForm"},
+        "responses": {
+          "302": {"$ref": "#/components/responses/Redirect"},
+          "400": {"$ref": "#/components/responses/BadRequest"}
+        }
+      }
+    },
+    "/recettes/{recipe_id}": {
+      "get": {
+        "tags": ["Recettes"],
+        "summary": "Afficher une recette et ses commentaires",
+        "parameters": [{"$ref": "#/components/parameters/RecipeId"}],
+        "responses": {
+          "200": {"$ref": "#/components/responses/Html"},
+          "404": {"$ref": "#/components/responses/NotFound"}
+        }
+      }
+    },
+    "/recettes/{recipe_id}/modifier": {
+      "get": {
+        "tags": ["Recettes"],
+        "summary": "Afficher le formulaire de modification",
+        "description": "Réservé à l'auteur de la recette ou à un administrateur.",
+        "security": [{"cookieAuth": []}],
+        "parameters": [{"$ref": "#/components/parameters/RecipeId"}],
+        "responses": {
+          "200": {"$ref": "#/components/responses/Html"},
+          "302": {"$ref": "#/components/responses/LoginRedirect"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"}
+        }
+      },
+      "post": {
+        "tags": ["Recettes"],
+        "summary": "Modifier une recette",
+        "description": "Réservé à l'auteur de la recette ou à un administrateur. Le propriétaire n'est jamais pris depuis le formulaire.",
+        "security": [{"cookieAuth": []}],
+        "parameters": [{"$ref": "#/components/parameters/RecipeId"}],
+        "requestBody": {"$ref": "#/components/requestBodies/RecipeForm"},
+        "responses": {
+          "302": {"$ref": "#/components/responses/Redirect"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"}
+        }
+      }
+    },
+    "/recettes/{recipe_id}/supprimer": {
+      "post": {
+        "tags": ["Recettes"],
+        "summary": "Supprimer une recette",
+        "description": "Réservé à l'auteur de la recette ou à un administrateur.",
+        "security": [{"cookieAuth": []}],
+        "parameters": [{"$ref": "#/components/parameters/RecipeId"}],
+        "requestBody": {"$ref": "#/components/requestBodies/CsrfForm"},
+        "responses": {
+          "302": {"$ref": "#/components/responses/Redirect"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"}
+        }
+      }
+    },
+    "/recettes/{recipe_id}/commentaires": {
+      "post": {
+        "tags": ["Recettes"],
+        "summary": "Ajouter un commentaire",
+        "security": [{"cookieAuth": []}],
+        "parameters": [{"$ref": "#/components/parameters/RecipeId"}],
+        "requestBody": {"$ref": "#/components/requestBodies/CommentForm"},
+        "responses": {
+          "302": {"$ref": "#/components/responses/Redirect"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "404": {"$ref": "#/components/responses/NotFound"}
+        }
+      }
+    },
+    "/recettes/api/recipes": {
+      "get": {
+        "tags": ["API recettes"],
+        "summary": "Rechercher les recettes en JSON",
+        "description": "API publique, sans authentification. Retourne au plus 50 recettes.",
+        "parameters": [
+          {"$ref": "#/components/parameters/SearchTerm"},
+          {"$ref": "#/components/parameters/Category"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Liste de recettes.",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/RecipeList"}
+              }
+            }
+          },
+          "400": {"$ref": "#/components/responses/JsonBadRequest"}
+        }
+      }
+    },
+    "/recettes/api/recipes/{recipe_id}": {
+      "get": {
+        "tags": ["API recettes"],
+        "summary": "Lire une recette en JSON",
+        "description": "API publique, sans authentification.",
+        "parameters": [{"$ref": "#/components/parameters/RecipeId"}],
+        "responses": {
+          "200": {
+            "description": "Recette trouvée.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["data"],
+                  "properties": {
+                    "data": {"$ref": "#/components/schemas/Recipe"}
+                  }
+                }
+              }
+            }
+          },
+          "404": {"$ref": "#/components/responses/JsonNotFound"}
+        }
+      }
+    },
+    "/docs/": {
+      "get": {
+        "tags": ["Documentation"],
+        "summary": "Afficher l'interface Swagger UI",
+        "responses": {"200": {"$ref": "#/components/responses/Html"}}
+      }
+    },
+    "/openapi.json": {
+      "get": {
+        "tags": ["Documentation"],
+        "summary": "Télécharger la spécification OpenAPI",
+        "responses": {
+          "200": {
+            "description": "Spécification OpenAPI 3.0 en JSON.",
+            "content": {
+              "application/json": {
+                "schema": {"type": "object"}
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "cookieAuth": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "session",
+        "description": "Session Flask. Les formulaires de mutation exigent également le champ csrf_token."
+      }
+    },
+    "parameters": {
+      "SearchTerm": {
+        "name": "q",
+        "in": "query",
+        "description": "Recherche dans le titre et la description (80 caractères maximum).",
+        "required": false,
+        "schema": {"type": "string", "maxLength": 80}
+      },
+      "Category": {
+        "name": "category",
+        "in": "query",
+        "description": "Filtre de catégorie.",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "enum": ["Entrée", "Plat", "Dessert", "Petit-déjeuner", "Végétarien", "Boisson"]
+        }
+      },
+      "RecipeId": {
+        "name": "recipe_id",
+        "in": "path",
+        "required": true,
+        "description": "Identifiant numérique de la recette.",
+        "schema": {"type": "integer", "minimum": 1}
+      },
+      "AvatarFilename": {
+        "name": "filename",
+        "in": "path",
+        "required": true,
+        "description": "Nom opaque de l'avatar au format hexadécimal .webp.",
+        "schema": {"type": "string", "pattern": "^[a-f0-9]{32}\\.webp$"}
+      },
+      "NextUrl": {
+        "name": "next",
+        "in": "query",
+        "required": false,
+        "description": "Page locale de destination après connexion.",
+        "schema": {"type": "string"}
+      }
+    },
+    "requestBodies": {
+      "CsrfForm": {
+        "required": true,
+        "content": {
+          "application/x-www-form-urlencoded": {
+            "schema": {
+              "type": "object",
+              "properties": {"csrf_token": {"type": "string"}}
+            }
+          }
+        }
+      },
+      "RegistrationForm": {
+        "required": true,
+        "content": {
+          "application/x-www-form-urlencoded": {
+            "schema": {
+              "type": "object",
+              "required": ["username", "email", "password", "password_confirmation"],
+              "properties": {
+                "csrf_token": {"type": "string"},
+                "username": {"type": "string", "minLength": 3, "maxLength": 40, "pattern": "^[A-Za-z0-9_-]+$"},
+                "email": {"type": "string", "format": "email", "maxLength": 254},
+                "password": {"type": "string", "format": "password", "minLength": 12, "maxLength": 128},
+                "password_confirmation": {"type": "string", "format": "password", "minLength": 12, "maxLength": 128}
+              }
+            }
+          }
+        }
+      },
+      "LoginForm": {
+        "required": true,
+        "content": {
+          "application/x-www-form-urlencoded": {
+            "schema": {
+              "type": "object",
+              "required": ["email", "password"],
+              "properties": {
+                "csrf_token": {"type": "string"},
+                "email": {"type": "string", "format": "email"},
+                "password": {"type": "string", "format": "password", "maxLength": 128},
+                "remember": {"type": "boolean"},
+                "next": {"type": "string"}
+              }
+            }
+          }
+        }
+      },
+      "PasswordForm": {
+        "required": true,
+        "content": {
+          "application/x-www-form-urlencoded": {
+            "schema": {
+              "type": "object",
+              "required": ["password"],
+              "properties": {
+                "csrf_token": {"type": "string"},
+                "password": {"type": "string", "format": "password", "maxLength": 128}
+              }
+            }
+          }
+        }
+      },
+      "TotpCodeForm": {
+        "required": true,
+        "content": {
+          "application/x-www-form-urlencoded": {
+            "schema": {
+              "type": "object",
+              "required": ["code"],
+              "properties": {
+                "csrf_token": {"type": "string"},
+                "code": {"type": "string", "minLength": 6, "maxLength": 32, "description": "Code TOTP à 6 chiffres ou code de secours."}
+              }
+            }
+          }
+        }
+      },
+      "DisableTotpForm": {
+        "required": true,
+        "content": {
+          "application/x-www-form-urlencoded": {
+            "schema": {
+              "type": "object",
+              "required": ["password", "code"],
+              "properties": {
+                "csrf_token": {"type": "string"},
+                "password": {"type": "string", "format": "password", "maxLength": 128},
+                "code": {"type": "string", "minLength": 6, "maxLength": 32}
+              }
+            }
+          }
+        }
+      },
+      "DeleteAccountForm": {
+        "required": true,
+        "content": {
+          "application/x-www-form-urlencoded": {
+            "schema": {
+              "type": "object",
+              "required": ["password", "confirmation"],
+              "properties": {
+                "csrf_token": {"type": "string"},
+                "password": {"type": "string", "format": "password", "maxLength": 128},
+                "confirmation": {"type": "string", "enum": ["SUPPRIMER"]}
+              }
+            }
+          }
+        }
+      },
+      "RecipeForm": {
+        "required": true,
+        "content": {
+          "application/x-www-form-urlencoded": {
+            "schema": {
+              "type": "object",
+              "required": ["title", "description", "ingredients", "instructions", "category", "prep_minutes", "servings"],
+              "properties": {
+                "csrf_token": {"type": "string"},
+                "title": {"type": "string", "minLength": 3, "maxLength": 100},
+                "description": {"type": "string", "minLength": 10, "maxLength": 300},
+                "ingredients": {"type": "string", "minLength": 5, "maxLength": 5000},
+                "instructions": {"type": "string", "minLength": 10, "maxLength": 10000},
+                "category": {"type": "string", "enum": ["Entrée", "Plat", "Dessert", "Petit-déjeuner", "Végétarien", "Boisson"]},
+                "prep_minutes": {"type": "integer", "minimum": 1, "maximum": 1440},
+                "servings": {"type": "integer", "minimum": 1, "maximum": 100}
+              }
+            }
+          }
+        }
+      },
+      "CommentForm": {
+        "required": true,
+        "content": {
+          "application/x-www-form-urlencoded": {
+            "schema": {
+              "type": "object",
+              "required": ["body"],
+              "properties": {
+                "csrf_token": {"type": "string"},
+                "body": {"type": "string", "minLength": 1, "maxLength": 1000}
+              }
+            }
+          }
+        }
+      },
+      "AvatarForm": {
+        "required": true,
+        "content": {
+          "multipart/form-data": {
+            "schema": {
+              "type": "object",
+              "required": ["avatar"],
+              "properties": {
+                "csrf_token": {"type": "string"},
+                "avatar": {"type": "string", "format": "binary", "description": "Image JPEG, PNG ou WebP."}
+              }
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Recipe": {
+        "type": "object",
+        "required": ["id", "title", "description", "ingredients", "instructions", "category", "prep_minutes", "servings", "author", "created_at", "url"],
+        "properties": {
+          "id": {"type": "integer"},
+          "title": {"type": "string"},
+          "description": {"type": "string"},
+          "ingredients": {"type": "array", "items": {"type": "string"}},
+          "instructions": {"type": "array", "items": {"type": "string"}},
+          "category": {"type": "string"},
+          "prep_minutes": {"type": "integer"},
+          "servings": {"type": "integer"},
+          "author": {"type": "string"},
+          "created_at": {"type": "string", "format": "date-time"},
+          "url": {"type": "string"}
+        }
+      },
+      "RecipeList": {
+        "type": "object",
+        "required": ["data", "count"],
+        "properties": {
+          "data": {"type": "array", "items": {"$ref": "#/components/schemas/Recipe"}},
+          "count": {"type": "integer"}
+        }
+      },
+      "Error": {
+        "type": "object",
+        "required": ["error", "message"],
+        "properties": {
+          "error": {"type": "string"},
+          "message": {"type": "string"}
+        }
+      }
+    },
+    "responses": {
+      "Html": {
+        "description": "Page HTML.",
+        "content": {"text/html": {"schema": {"type": "string"}}}
+      },
+      "Image": {
+        "description": "Image WebP.",
+        "content": {"image/webp": {"schema": {"type": "string", "format": "binary"}}}
+      },
+      "Redirect": {
+        "description": "Opération réussie ; redirection de navigation.",
+        "headers": {"Location": {"schema": {"type": "string"}}}
+      },
+      "LoginRedirect": {
+        "description": "Session absente ou étape de vérification expirée ; redirection vers la connexion.",
+        "headers": {"Location": {"schema": {"type": "string"}}}
+      },
+      "BadRequest": {
+        "description": "Formulaire invalide, catégorie inconnue ou jeton CSRF manquant/invalide."
+      },
+      "JsonBadRequest": {
+        "description": "Paramètre invalide ou jeton CSRF manquant/invalide.",
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+      },
+      "Unauthorized": {
+        "description": "Identifiants ou code de vérification invalides."
+      },
+      "Forbidden": {
+        "description": "Action interdite pour le rôle ou le propriétaire courant."
+      },
+      "NotFound": {
+        "description": "Ressource introuvable."
+      },
+      "JsonNotFound": {
+        "description": "Recette introuvable.",
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+      },
+      "Conflict": {
+        "description": "L'adresse e-mail ou le pseudo est déjà utilisé."
+      },
+      "PayloadTooLarge": {
+        "description": "La requête dépasse la limite de taille autorisée."
+      },
+      "TooManyRequests": {
+        "description": "Trop de tentatives ; réessayer après le délai de limitation."
+      }
+    }
+  }
+}
